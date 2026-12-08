@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, AudioLines, BookOpen, CheckCircle2, CircleHelp, FileText,
-  FolderOpen, LayoutDashboard, ListChecks, MessageSquareText, Mic,
-  Search, Settings2, ShieldCheck, Users,
+  Activity, AudioLines, BookOpen, CircleHelp, FileText, FolderOpen,
+  LayoutDashboard, ListChecks, MessageSquareText, Mic, Search, Settings2, ShieldCheck,
 } from "lucide-react";
 
 type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "factcheck" | "sources" | "report";
+type Segment = { start: number; end: number; text: string };
+type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string };
+type Report = { title: string; event: string; date: string; location: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; decisions: string; journalistNotes: string };
+type Session = { id: string; title: string; event: string; created_at: string; updated_at: string; transcription_count?: number; report?: Report; transcriptions?: Transcript[] };
 
+const API = "http://127.0.0.1:8000";
+const emptyReport: Report = {
+  title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "",
+  sessionType: "", committee: "", topic: "", agenda: "", objective: "", context: "",
+  participants: "", keyEvents: "", decisions: "", journalistNotes: "",
+};
 const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Painel", icon: LayoutDashboard },
   { id: "sessions", label: "Sessões", icon: FolderOpen },
@@ -17,15 +26,10 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "sources", label: "Fontes", icon: BookOpen },
   { id: "report", label: "Informações do relatório", icon: FileText },
 ];
-
-const statusLabels: Record<string, string> = {
-  overview: "Visão geral",
-  sessions: "Sessões",
-  audio: "Captação e gravações",
-  transcript: "Registro literal das falas",
-  analysis: "Interpretação e organização",
-  factcheck: "Investigação de afirmações",
-  sources: "Biblioteca de evidências",
+const statusLabels: Record<Tab, string> = {
+  overview: "Visão geral", sessions: "Sessões", audio: "Captação e gravações",
+  transcript: "Registro literal das falas", analysis: "Interpretação e organização",
+  factcheck: "Investigação de afirmações", sources: "Biblioteca de evidências",
   report: "Dados editoriais da cobertura",
 };
 
@@ -33,139 +37,169 @@ function App() {
   const [tab, setTab] = useState<Tab>("overview");
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
   const [groqConfigured, setGroqConfigured] = useState(false);
-  const [report, setReport] = useState({
-    title: "Cobertura jornalística — SISTA IV",
-    event: "SISTA IV",
-    date: "",
-    location: "",
-    sessionType: "",
-    committee: "",
-    topic: "",
-    agenda: "",
-    objective: "",
-    context: "",
-    participants: "",
-    keyEvents: "",
-    decisions: "",
-    journalistNotes: "",
-  });
-  const [saved, setSaved] = useState(false);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [currentSession, setCurrentSession] = useState<Session | null>(null);
+  const [report, setReport] = useState<Report>(emptyReport);
+  const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
+  const [workspaceLoading, setWorkspaceLoading] = useState(true);
+  const [sessionTitle, setSessionTitle] = useState("Cobertura jornalística — SISTA IV");
+  const [sessionEvent, setSessionEvent] = useState("SISTA IV");
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [transcribing, setTranscribing] = useState(false);
-  const [transcription, setTranscription] = useState<{text:string;segments:{start:number;end:number;text:string}[];model:string}|null>(null);
+  const [transcription, setTranscription] = useState<(Transcript & { saved_transcription_id?: string }) | null>(null);
   const [transcriptionError, setTranscriptionError] = useState("");
 
+  async function loadSession(id: string) {
+    const response = await fetch(`${API}/api/sessions/${id}`);
+    if (!response.ok) throw new Error("Não foi possível abrir a sessão.");
+    const data: Session = await response.json();
+    setCurrentSession(data);
+    setReport({ ...emptyReport, ...(data.report || {}) });
+  }
+
+  async function refreshSessions() {
+    const response = await fetch(`${API}/api/sessions`);
+    if (!response.ok) throw new Error("Não foi possível carregar as sessões.");
+    const data: Session[] = await response.json();
+    setSessions(data);
+    return data;
+  }
+
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/api/config")
-      .then((response) => {
-        if (!response.ok) throw new Error("API indisponível");
-        return response.json();
-      })
-      .then((data) => {
+    let active = true;
+    (async () => {
+      try {
+        const configResponse = await fetch(`${API}/api/config`);
+        if (!configResponse.ok) throw new Error("API indisponível");
+        const config = await configResponse.json();
+        if (!active) return;
         setApiStatus("online");
-        setGroqConfigured(Boolean(data.groq_configured));
-      })
-      .catch(() => setApiStatus("offline"));
+        setGroqConfigured(Boolean(config.groq_configured));
+        let data = await refreshSessions();
+        if (data.length === 0) {
+          await fetch(`${API}/api/sessions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Cobertura jornalística — SISTA IV", event: "SISTA IV" }) });
+          data = await refreshSessions();
+        }
+        if (active && data[0]) await loadSession(data[0].id);
+      } catch {
+        if (active) setApiStatus("offline");
+      } finally {
+        if (active) setWorkspaceLoading(false);
+      }
+    })();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    const raw = localStorage.getItem("sista-press-report");
-    if (raw) {
-      try { setReport((current) => ({ ...current, ...JSON.parse(raw) })); } catch { /* ignore invalid local draft */ }
-    }
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem("sista-press-report", JSON.stringify(report));
-    setSaved(true);
-    const timeout = window.setTimeout(() => setSaved(false), 1200);
+    if (!currentSession || workspaceLoading || apiStatus !== "online") return;
+    setSaved("saving");
+    const timeout = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`${API}/api/sessions/${currentSession.id}/report`, {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ report }),
+        });
+        if (!response.ok) throw new Error("Falha ao salvar");
+        setSaved("saved");
+        await refreshSessions();
+      } catch {
+        setSaved("error");
+      }
+    }, 650);
     return () => window.clearTimeout(timeout);
-  }, [report]);
+  }, [report, currentSession?.id, workspaceLoading, apiStatus]);
 
   const activeLabel = useMemo(() => statusLabels[tab], [tab]);
+
+  async function createSession() {
+    const response = await fetch(`${API}/api/sessions`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: sessionTitle.trim() || "Nova cobertura", event: sessionEvent.trim() }),
+    });
+    if (!response.ok) { setTranscriptionError("Não foi possível criar a sessão."); return; }
+    const created: Session = await response.json();
+    await refreshSessions();
+    await loadSession(created.id);
+    setTab("sessions");
+    setSessionTitle("Nova cobertura");
+  }
+
+  async function transcribe() {
+    if (!audioFile || !currentSession) return;
+    setTranscribing(true); setTranscriptionError(""); setTranscription(null);
+    try {
+      const body = new FormData();
+      body.append("file", audioFile);
+      body.append("session_id", currentSession.id);
+      const response = await fetch(`${API}/api/transcription/file`, { method: "POST", body });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Falha na transcrição.");
+      setTranscription(data);
+      await loadSession(currentSession.id);
+      await refreshSessions();
+    } catch (error) {
+      setTranscriptionError(error instanceof Error ? error.message : "Erro inesperado.");
+    } finally {
+      setTranscribing(false);
+    }
+  }
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark"><Activity size={21} /></div>
-          <div><strong>SISTA Press</strong><span>JORNALISMO · PESQUISA</span></div>
-        </div>
+        <div className="brand"><div className="brand-mark"><Activity size={21} /></div><div><strong>SISTA Press</strong><span>JORNALISMO · PESQUISA</span></div></div>
         <div className="workspace-label">ESPAÇO DE TRABALHO</div>
-        <nav>
-          {navigation.map(({ id, label, icon: Icon }) => (
-            <button key={id} className={tab === id ? "nav-item active" : "nav-item"} onClick={() => setTab(id)}>
-              <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
-            </button>
-          ))}
-        </nav>
+        <nav>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? "nav-item active" : "nav-item"} onClick={() => setTab(id)}><Icon size={17} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão inicial · 0.1.0</div>
+          <div className="version">Versão 0.2.0 · SQLite local</div>
         </div>
       </aside>
-
       <main className="main-area">
-        <header className="topbar">
-          <div><span className="eyebrow">SISTA IV / CENTRAL DE IMPRENSA</span><h1>{activeLabel}</h1></div>
-          <div className="topbar-right"><span className="local-badge"><span className="dot online" />Ambiente local</span><button className="icon-button" aria-label="Configurações"><Settings2 size={18} /></button></div>
-        </header>
-
-        {tab === "overview" && <section className="content">
-          <div className="welcome-row"><div><h2>Central de cobertura</h2><p>Organize gravações, falas, evidências e informações editoriais em um só lugar.</p></div><span className="draft-pill">PROJETO EM CONFIGURAÇÃO</span></div>
-          <div className="notice"><ShieldCheck size={19} /><div><strong>Integridade jornalística</strong><p>A transcrição literal será preservada. A análise da IA ficará separada, com fontes e histórico de verificação.</p></div></div>
-          <div className="section-heading"><h3>Áreas de trabalho</h3><span>8 módulos</span></div>
-          <div className="module-grid">{navigation.slice(1).map(({ id, label, icon: Icon }, index) => <button className="module-card" key={id} onClick={() => setTab(id)}><div className="module-icon"><Icon size={19} /></div><strong>{label}</strong><span>{["Organize coberturas e sessões","Grave ou importe áudio","Registre exatamente o que foi dito","Identifique argumentos e temas","Pesquise e classifique afirmações","Consulte documentos e referências","Prepare os dados do relatório"][index]}</span></button>)}</div>
-          <div className="section-heading"><h3>Estado das integrações</h3></div>
-          <div className="integration-grid"><div className="integration-card"><div className="integration-title"><Activity size={18}/><strong>Servidor local</strong></div><span className={apiStatus === "online" ? "state good" : "state pending"}>{apiStatus === "online" ? "Conectado" : apiStatus === "offline" ? "Inicie o backend" : "Verificando"}</span><p>API responsável por dados e processamento.</p></div><div className="integration-card"><div className="integration-title"><Search size={18}/><strong>Groq API</strong></div><span className={groqConfigured ? "state good" : "state pending"}>{groqConfigured ? "Chave detectada" : "Aguardando configuração"}</span><p>Transcrição e análise serão ativadas após configuração segura.</p></div></div>
-        </section>}
-
-
-        {tab === "audio" && <section className="content narrow">
-          <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação para testar a primeira integração com a Groq.</p></div><span className="draft-pill">TRANSCRIÇÃO POR ARQUIVO</span></div>
-          <div className="notice"><ShieldCheck size={19} /><div><strong>Privacidade e envio</strong><p>O arquivo selecionado será enviado ao backend local e encaminhado à API Groq para transcrição. Use somente gravações autorizadas.</p></div></div>
-          <div className="form-section">
-            <div className="form-section-title"><Mic size={18}/><div><h3>Importar áudio</h3><p>Formatos aceitos: MP3, MP4, M4A, WAV, WebM, OGG e FLAC. Limite inicial: 24 MiB.</p></div></div>
-            <label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={(e)=>{setAudioFile(e.target.files?.[0] ?? null);setTranscription(null);setTranscriptionError("");}} /><AudioLines size={24}/><strong>{audioFile ? audioFile.name : "Selecionar arquivo de áudio"}</strong><span>{audioFile ? (audioFile.size/1024/1024).toFixed(2)+" MiB" : "Escolha uma gravação armazenada no computador"}</span></label>
-            <div className="form-footer"><span>O áudio original não é alterado por este processo.</span><button className="secondary-button" disabled={!audioFile || transcribing || !groqConfigured} onClick={async()=>{if(!audioFile)return;setTranscribing(true);setTranscriptionError("");setTranscription(null);try{const body=new FormData();body.append("file",audioFile);const response=await fetch("http://127.0.0.1:8000/api/transcription/file",{method:"POST",body});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Falha na transcrição.");setTranscription(data);}catch(error){setTranscriptionError(error instanceof Error?error.message:"Erro inesperado.");}finally{setTranscribing(false);}}}>{transcribing ? "Transcrevendo…" : "Transcrever com Groq"}</button></div>
-            {!groqConfigured && <p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend para habilitar a transcrição.</p>}
-            {transcriptionError && <p className="error-message">{transcriptionError}</p>}
-          </div>
-          {transcription && <div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição literal retornada pela Groq</h3><p>Modelo: {transcription.model}. Revise nomes próprios e palavras incertas antes de usar.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.length>0 && <div className="segment-list">{transcription.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</div>}
-        </section>}
-
-        {tab === "report" && <section className="content narrow">
-          <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados estruturados para contextualizar e preparar a publicação jornalística.</p></div><span className="autosave">{saved ? "Salvando…" : "Rascunho local"}</span></div>
-          <div className="form-section"><div className="form-section-title"><FileText size={18}/><div><h3>Identificação</h3><p>Informações gerais da cobertura.</p></div></div><div className="form-grid">
-            <Field label="Título do relatório" value={report.title} onChange={(v) => setReport({...report,title:v})} wide />
-            <Field label="Evento" value={report.event} onChange={(v) => setReport({...report,event:v})} />
-            <Field label="Data" type="date" value={report.date} onChange={(v) => setReport({...report,date:v})} />
-            <Field label="Local" value={report.location} onChange={(v) => setReport({...report,location:v})} />
-            <Field label="Tipo de sessão" value={report.sessionType} onChange={(v) => setReport({...report,sessionType:v})} />
-            <Field label="Comissão / tribunal" value={report.committee} onChange={(v) => setReport({...report,committee:v})} />
-            <Field label="Tema central" value={report.topic} onChange={(v) => setReport({...report,topic:v})} wide />
-            <Field label="Pauta" value={report.agenda} onChange={(v) => setReport({...report,agenda:v})} multiline />
-            <Field label="Objetivo da sessão" value={report.objective} onChange={(v) => setReport({...report,objective:v})} multiline />
-            <Field label="Contexto histórico e institucional" value={report.context} onChange={(v) => setReport({...report,context:v})} multiline wide />
-            <Field label="Participantes, delegações e representantes" value={report.participants} onChange={(v) => setReport({...report,participants:v})} multiline wide />
-            <Field label="Principais acontecimentos" value={report.keyEvents} onChange={(v) => setReport({...report,keyEvents:v})} multiline wide />
-            <Field label="Decisões e encaminhamentos" value={report.decisions} onChange={(v) => setReport({...report,decisions:v})} multiline wide />
-            <Field label="Observações do jornalista" value={report.journalistNotes} onChange={(v) => setReport({...report,journalistNotes:v})} multiline wide />
-          </div></div>
-          <div className="form-footer"><span>Os campos são salvos automaticamente neste navegador.</span><button className="secondary-button" onClick={() => { const blob = new Blob([JSON.stringify(report,null,2)],{type:"application/json"}); const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download="sista-press-relatorio.json"; a.click(); URL.revokeObjectURL(url); }}>Exportar dados</button></div>
-        </section>}
-
-        {tab !== "overview" && tab !== "report" && tab !== "audio" && <section className="content"><div className="coming-panel"><div className="coming-icon"><ListChecks size={24}/></div><h2>{activeLabel}</h2><p>Este módulo está previsto na arquitetura e será implementado na próxima etapa. A interface-base e a navegação já estão preparadas.</p><div className="coming-note"><CircleHelp size={17}/> Nenhuma transcrição, pesquisa ou classificação fictícia será apresentada como dado real.</div></div></section>}
+        <header className="topbar"><div><span className="eyebrow">SISTA IV / CENTRAL DE IMPRENSA</span><h1>{activeLabel}</h1></div><div className="topbar-right"><span className="local-badge"><span className="dot online" />Ambiente local</span><button className="icon-button" aria-label="Configurações"><Settings2 size={18}/></button></div></header>
+        {workspaceLoading && <section className="content"><div className="coming-panel"><Activity size={24}/><h2>Carregando espaço de trabalho</h2><p>Conectando ao banco de dados local…</p></div></section>}
+        {!workspaceLoading && apiStatus === "offline" && <section className="content"><div className="coming-panel"><CircleHelp size={24}/><h2>Servidor local indisponível</h2><p>Inicie o backend para acessar as sessões e os dados salvos.</p></div></section>}
+        {!workspaceLoading && apiStatus === "online" && <>
+          {tab === "overview" && <section className="content">
+            <div className="welcome-row"><div><h2>Central de cobertura</h2><p>Organize gravações, falas, evidências e informações editoriais em um só lugar.</p></div><span className="draft-pill">DADOS ARMAZENADOS LOCALMENTE</span></div>
+            <div className="notice"><ShieldCheck size={19}/><div><strong>Integridade jornalística</strong><p>A transcrição literal é preservada separadamente da análise. As sessões e os relatórios ficam no banco SQLite do computador.</p></div></div>
+            <div className="section-heading"><h3>Sessão atual</h3><span>{sessions.length} registro(s)</span></div>
+            {currentSession && <button className="current-session-card" onClick={()=>setTab("sessions")}><div><strong>{currentSession.title}</strong><span>{currentSession.event || "Evento não informado"}</span></div><span>{currentSession.transcriptions?.length ?? currentSession.transcription_count ?? 0} transcrição(ões)</span></button>}
+            <div className="section-heading"><h3>Áreas de trabalho</h3><span>8 módulos</span></div>
+            <div className="module-grid">{navigation.slice(1).map(({id,label,icon:Icon},index)=><button className="module-card" key={id} onClick={()=>setTab(id)}><div className="module-icon"><Icon size={19}/></div><strong>{label}</strong><span>{["Organize coberturas e sessões","Grave ou importe áudio","Consulte falas preservadas no banco","Identifique argumentos e temas","Pesquise e classifique afirmações","Consulte documentos e referências","Prepare os dados do relatório"][index]}</span></button>)}</div>
+            <div className="section-heading"><h3>Estado das integrações</h3></div>
+            <div className="integration-grid"><div className="integration-card"><div className="integration-title"><Activity size={18}/><strong>Servidor local</strong></div><span className="state good">Conectado</span><p>API e banco SQLite ativos.</p></div><div className="integration-card"><div className="integration-title"><Search size={18}/><strong>Groq API</strong></div><span className={groqConfigured?"state good":"state pending"}>{groqConfigured?"Chave detectada":"Aguardando configuração"}</span><p>Transcrição de arquivos disponível.</p></div></div>
+          </section>}
+          {tab === "sessions" && <section className="content narrow">
+            <div className="welcome-row"><div><h2>Gerenciar sessões</h2><p>Cada sessão mantém seu próprio relatório e suas transcrições.</p></div><span className="autosave">{sessions.length} sessão(ões)</span></div>
+            <div className="form-section"><div className="form-section-title"><FolderOpen size={18}/><div><h3>Criar sessão</h3><p>Separe cada comissão, tribunal ou cobertura.</p></div></div><div className="form-grid"><Field label="Nome da sessão" value={sessionTitle} onChange={setSessionTitle}/><Field label="Evento" value={sessionEvent} onChange={setSessionEvent}/></div><div className="form-footer session-create-footer"><span>O registro será salvo no SQLite local.</span><button className="secondary-button" onClick={createSession}>Criar sessão</button></div></div>
+            <div className="section-heading"><h3>Suas sessões</h3></div>
+            <div className="session-list">{sessions.map(session=><button key={session.id} className={currentSession?.id===session.id?"session-card selected":"session-card"} onClick={async()=>{await loadSession(session.id);setTab("report");}}><div><strong>{session.title}</strong><span>{session.event || "Evento não informado"}</span><small>Atualizada em {new Date(session.updated_at).toLocaleString("pt-BR")}</small></div><span className="session-count">{session.transcription_count ?? 0} áudio(s) transcrito(s)</span></button>)}</div>
+          </section>}
+          {tab === "audio" && <section className="content narrow">
+            <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação e associe o resultado à sessão selecionada.</p></div><span className="draft-pill">TRANSCRIÇÃO POR ARQUIVO</span></div>
+            <div className="notice"><ShieldCheck size={19}/><div><strong>Privacidade e envio</strong><p>O arquivo é enviado ao backend local e encaminhado à API Groq. Use somente gravações autorizadas. A transcrição será salva no banco local da sessão.</p></div></div>
+            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 24 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className="error-message">{transcriptionError}</p>}</div>
+            {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.length>0&&<div className="segment-list">{transcription.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</div>}
+          </section>}
+          {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.length>0&&<div className="segment-list">{item.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
+          {tab === "report" && <section className="content narrow">
+            <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados editoriais associados à sessão selecionada.</p></div><span className="autosave">{saved==="saving"?"Salvando…":saved==="error"?"Falha ao salvar":"Salvo no SQLite"}</span></div>
+            <div className="form-section"><div className="form-section-title"><FileText size={18}/><div><h3>Identificação</h3><p>Informações gerais da cobertura.</p></div></div><div className="form-grid">
+              <Field label="Título do relatório" value={report.title} onChange={v=>setReport({...report,title:v})} wide/><Field label="Evento" value={report.event} onChange={v=>setReport({...report,event:v})}/><Field label="Data" type="date" value={report.date} onChange={v=>setReport({...report,date:v})}/><Field label="Local" value={report.location} onChange={v=>setReport({...report,location:v})}/><Field label="Tipo de sessão" value={report.sessionType} onChange={v=>setReport({...report,sessionType:v})}/><Field label="Comissão / tribunal" value={report.committee} onChange={v=>setReport({...report,committee:v})}/><Field label="Tema central" value={report.topic} onChange={v=>setReport({...report,topic:v})} wide/><Field label="Pauta" value={report.agenda} onChange={v=>setReport({...report,agenda:v})} multiline/><Field label="Objetivo da sessão" value={report.objective} onChange={v=>setReport({...report,objective:v})} multiline/><Field label="Contexto histórico e institucional" value={report.context} onChange={v=>setReport({...report,context:v})} multiline wide/><Field label="Participantes, delegações e representantes" value={report.participants} onChange={v=>setReport({...report,participants:v})} multiline wide/><Field label="Principais acontecimentos" value={report.keyEvents} onChange={v=>setReport({...report,keyEvents:v})} multiline wide/><Field label="Decisões e encaminhamentos" value={report.decisions} onChange={v=>setReport({...report,decisions:v})} multiline wide/><Field label="Observações do jornalista" value={report.journalistNotes} onChange={v=>setReport({...report,journalistNotes:v})} multiline wide/>
+            </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div>
+          </section>}
+          {["analysis","factcheck","sources"].includes(tab)&&<section className="content"><div className="coming-panel"><div className="coming-icon"><ListChecks size={24}/></div><h2>{activeLabel}</h2><p>Este módulo será conectado às transcrições e aos registros persistentes na próxima etapa.</p><div className="coming-note"><CircleHelp size={17}/> Nenhuma análise, fonte ou classificação fictícia será apresentada como dado real.</div></div></section>}
+        </>}
       </main>
     </div>
   );
 }
 
 function formatTime(seconds:number) { const mins=Math.floor(seconds/60); const secs=(seconds%60).toFixed(1).padStart(4,"0"); return `${String(mins).padStart(2,"0")}:${secs}`; }
-
+function Empty({text}:{text:string}) { return <div className="coming-panel"><p>{text}</p></div>; }
 function Field({label,value,onChange,type="text",multiline=false,wide=false}:{label:string;value:string;onChange:(v:string)=>void;type?:string;multiline?:boolean;wide?:boolean}) {
-  return <label className={wide ? "field wide" : "field"}><span>{label}</span>{multiline ? <textarea value={value} onChange={(e)=>onChange(e.target.value)} rows={4} placeholder="Preencha quando tiver as informações…" /> : <input type={type} value={value} onChange={(e)=>onChange(e.target.value)} placeholder="Preencha quando tiver as informações…" />}</label>;
+  return <label className={wide?"field wide":"field"}><span>{label}</span>{multiline?<textarea value={value} onChange={e=>onChange(e.target.value)} rows={4} placeholder="Preencha quando tiver as informações…"/>:<input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder="Preencha quando tiver as informações…"/>}</label>;
 }
-
 export default App;
