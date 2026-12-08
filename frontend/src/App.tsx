@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AudioLines, BookOpen, CircleHelp, FileText, FolderOpen,
   LayoutDashboard, ListChecks, MessageSquareText, Mic, Search, Settings2, ShieldCheck,
@@ -48,6 +48,13 @@ function App() {
   const [transcribing, setTranscribing] = useState(false);
   const [transcription, setTranscription] = useState<(Transcript & { saved_transcription_id?: string }) | null>(null);
   const [transcriptionError, setTranscriptionError] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [recordingConsent, setRecordingConsent] = useState(false);
+  const [recordingError, setRecordingError] = useState("");
+  const [recordingReady, setRecordingReady] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
 
   async function loadSession(id: string) {
     const response = await fetch(`${API}/api/sessions/${id}`);
@@ -124,6 +131,42 @@ function App() {
     setSessionTitle("Nova cobertura");
   }
 
+  async function startRecording() {
+    setRecordingError(""); setRecordingReady(false);
+    if (!recordingConsent) { setRecordingError("Confirme a autorização da organização e informe as pessoas envolvidas antes de gravar."); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setRecordingError("Este navegador não oferece suporte à gravação. Use a importação de arquivo."); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      mediaStreamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recordingChunksRef.current = [];
+      recorder.ondataavailable = event => { if (event.data.size > 0) recordingChunksRef.current.push(event.data); };
+      recorder.onerror = () => setRecordingError("O navegador encontrou um erro durante a gravação.");
+      recorder.onstop = () => {
+        const type = recorder.mimeType || "audio/webm";
+        const blob = new Blob(recordingChunksRef.current, { type });
+        const extension = type.includes("mp4") ? "mp4" : "webm";
+        const file = new File([blob], `sista-press-gravacao-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`, { type });
+        setAudioFile(file); setRecordingReady(true);
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a"); anchor.href = url; anchor.download = file.name; anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        stream.getTracks().forEach(track => track.stop()); mediaStreamRef.current = null;
+      };
+      mediaRecorderRef.current = recorder; recorder.start(); setRecording(true);
+    } catch (error) {
+      setRecordingError(error instanceof Error ? error.message : "Não foi possível acessar o microfone.");
+      mediaStreamRef.current?.getTracks().forEach(track => track.stop()); mediaStreamRef.current = null;
+    }
+  }
+
+  function stopRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop(); setRecording(false);
+    }
+  }
+
   async function transcribe() {
     if (!audioFile || !currentSession) return;
     setTranscribing(true); setTranscriptionError(""); setTranscription(null);
@@ -180,6 +223,11 @@ function App() {
           {tab === "audio" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação e associe o resultado à sessão selecionada.</p></div><span className="draft-pill">TRANSCRIÇÃO POR ARQUIVO</span></div>
             <div className="notice"><ShieldCheck size={19}/><div><strong>Privacidade e envio</strong><p>O arquivo é enviado ao backend local e encaminhado à API Groq. Use somente gravações autorizadas. A transcrição será salva no banco local da sessão.</p></div></div>
+            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Gravar pelo microfone</h3><p>Gravação no navegador; ao parar, o arquivo será baixado no computador.</p></div></div>
+              <div className="recording-consent"><label><input type="checkbox" checked={recordingConsent} onChange={e=>setRecordingConsent(e.target.checked)} disabled={recording}/> Confirmo que a gravação foi autorizada e que as pessoas envolvidas foram informadas.</label></div>
+              <div className="recording-controls"><span className={recording?"recording-indicator active":"recording-indicator"}>{recording?"Gravando agora":"Microfone parado"}</span>{!recording?<button className="secondary-button" disabled={!recordingConsent||!currentSession} onClick={startRecording}><Mic size={15}/> Iniciar gravação</button>:<button className="danger-button" onClick={stopRecording}>Parar e salvar gravação</button>}</div>
+              {recordingReady&&<p className="helper-success">Arquivo baixado e selecionado abaixo para transcrição.</p>}{recordingError&&<p className="error-message">{recordingError}</p>}
+            </div>
             <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 24 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className="error-message">{transcriptionError}</p>}</div>
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.length>0&&<div className="segment-list">{transcription.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
