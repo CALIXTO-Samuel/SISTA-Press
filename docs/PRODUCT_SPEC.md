@@ -60,7 +60,7 @@ Campos estruturados: título, evento, data, local, horários, comissão/tribunal
 - Análise acionada após trechos estabilizarem, com atualização quando a transcrição for corrigida.
 - Importação de gravação já existente.
 
-A versão atual implementa somente a importação e transcrição de arquivos. Não anunciar suporte a áudio ao vivo antes da implementação e dos testes.
+A versão atual permite importar arquivos e gravar pelo microfone no navegador. A gravação é finalizada no navegador, baixada no computador e depois pode ser enviada manualmente à Groq. Ainda não há envio segmentado nem transcrição progressiva durante a fala; não anunciar suporte a transcrição ao vivo.
 
 ## Privacidade e integridade
 - Obter autorização da organização e informar participantes conforme as regras aplicáveis.
