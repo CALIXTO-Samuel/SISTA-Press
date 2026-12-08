@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _database_file() -> Path:
+    configured = os.getenv("DATABASE_URL", "sqlite:///./storage/sista_press.db")
+    if configured.startswith("sqlite:///"):
+        raw = configured.removeprefix("sqlite:///")
+        path = Path(raw)
+        return path if path.is_absolute() else ROOT / path
+    raise RuntimeError("Esta versão do SISTA Press utiliza SQLite local.")
+
+
+def connect() -> sqlite3.Connection:
+    path = _database_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=15)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def initialize() -> None:
+    with connect() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            event TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            report_json TEXT NOT NULL DEFAULT '{}'
+        );
+        CREATE TABLE IF NOT EXISTS transcriptions (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            filename TEXT NOT NULL,
+            model TEXT NOT NULL DEFAULT '',
+            language TEXT NOT NULL DEFAULT 'pt',
+            duration REAL,
+            text TEXT NOT NULL,
+            segments_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_transcriptions_session
+            ON transcriptions(session_id, created_at);
+        """)
+
+
+def create_session(title: str, event: str) -> dict[str, Any]:
+    session_id, timestamp = str(uuid4()), now()
+    report = {"title": title, "event": event}
+    with connect() as db:
+        db.execute(
+            "INSERT INTO sessions(id,title,event,created_at,updated_at,report_json) VALUES(?,?,?,?,?,?)",
+            (session_id, title, event, timestamp, timestamp, json.dumps(report, ensure_ascii=False)),
+        )
+    return get_session(session_id)
+
+
+def list_sessions() -> list[dict[str, Any]]:
+    with connect() as db:
+        rows = db.execute("""
+            SELECT s.id, s.title, s.event, s.created_at, s.updated_at,
+                   COUNT(t.id) AS transcription_count
+            FROM sessions s LEFT JOIN transcriptions t ON t.session_id=s.id
+            GROUP BY s.id ORDER BY s.updated_at DESC
+        """).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_session(session_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        row = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if row is None:
+            return None
+        transcripts = db.execute(
+            "SELECT * FROM transcriptions WHERE session_id=? ORDER BY created_at DESC",
+            (session_id,),
+        ).fetchall()
+    result = dict(row)
+    result["report"] = json.loads(result.pop("report_json") or "{}")
+    result["transcriptions"] = []
+    for item in transcripts:
+        transcript = dict(item)
+        transcript["segments"] = json.loads(transcript.pop("segments_json") or "[]")
+        result["transcriptions"].append(transcript)
+    return result
+
+
+def update_report(session_id: str, report: dict[str, Any]) -> bool:
+    title = str(report.get("title") or "Cobertura sem título").strip()
+    event = str(report.get("event") or "").strip()
+    with connect() as db:
+        cursor = db.execute(
+            "UPDATE sessions SET title=?, event=?, report_json=?, updated_at=? WHERE id=?",
+            (title, event, json.dumps(report, ensure_ascii=False), now(), session_id),
+        )
+    return cursor.rowcount > 0
+
+
+def save_transcription(session_id: str, filename: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    transcript_id, timestamp = str(uuid4()), now()
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        db.execute("""
+            INSERT INTO transcriptions
+            (id,session_id,filename,model,language,duration,text,segments_json,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?)
+        """, (
+            transcript_id, session_id, filename, data.get("model", ""),
+            data.get("language", "pt"), data.get("duration"),
+            data.get("text", ""),
+            json.dumps(data.get("segments", []), ensure_ascii=False), timestamp,
+        ))
+    return {"id": transcript_id, "session_id": session_id, "filename": filename,
+            "model": data.get("model", ""), "language": data.get("language", "pt"),
+            "duration": data.get("duration"), "text": data.get("text", ""),
+            "segments": data.get("segments", []), "created_at": timestamp}
