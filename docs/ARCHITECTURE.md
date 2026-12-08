@@ -23,7 +23,7 @@ Rotas principais:
 O banco é local e está excluído do controle de versão pelo `.gitignore`. Não apagar `storage/sista_press.db` sem backup.
 
 ## Limite importante do áudio
-A versão atual transcreve arquivos importados. Ainda não existe captura contínua nem envio progressivo de segmentos. A futura captura pelo navegador deverá continuar gravando localmente mesmo que a internet ou a API falhem. A transcrição progressiva será aproximada por segmentos curtos enquanto não houver endpoint de áudio em streaming compatível e validado.
+A interface já consegue capturar áudio pelo microfone com MediaRecorder. Ao encerrar, o navegador baixa um arquivo e o seleciona para a etapa de transcrição manual. Ainda não existe envio progressivo de segmentos nem transcrição durante a fala. A futura captura pelo navegador deverá continuar gravando localmente mesmo que a internet ou a API falhem. A transcrição progressiva será aproximada por segmentos curtos enquanto não houver endpoint de áudio em streaming compatível e validado.
 
 ## Segurança
 - Segredos somente em variáveis de ambiente do backend.
