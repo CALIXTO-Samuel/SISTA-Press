@@ -50,6 +50,10 @@ function App() {
     journalistNotes: "",
   });
   const [saved, setSaved] = useState(false);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
+  const [transcription, setTranscription] = useState<{text:string;segments:{start:number;end:number;text:string}[];model:string}|null>(null);
+  const [transcriptionError, setTranscriptionError] = useState("");
 
   useEffect(() => {
     fetch("http://127.0.0.1:8000/api/config")
@@ -117,6 +121,20 @@ function App() {
           <div className="integration-grid"><div className="integration-card"><div className="integration-title"><Activity size={18}/><strong>Servidor local</strong></div><span className={apiStatus === "online" ? "state good" : "state pending"}>{apiStatus === "online" ? "Conectado" : apiStatus === "offline" ? "Inicie o backend" : "Verificando"}</span><p>API responsável por dados e processamento.</p></div><div className="integration-card"><div className="integration-title"><Search size={18}/><strong>Groq API</strong></div><span className={groqConfigured ? "state good" : "state pending"}>{groqConfigured ? "Chave detectada" : "Aguardando configuração"}</span><p>Transcrição e análise serão ativadas após configuração segura.</p></div></div>
         </section>}
 
+
+        {tab === "audio" && <section className="content narrow">
+          <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação para testar a primeira integração com a Groq.</p></div><span className="draft-pill">TRANSCRIÇÃO POR ARQUIVO</span></div>
+          <div className="notice"><ShieldCheck size={19} /><div><strong>Privacidade e envio</strong><p>O arquivo selecionado será enviado ao backend local e encaminhado à API Groq para transcrição. Use somente gravações autorizadas.</p></div></div>
+          <div className="form-section">
+            <div className="form-section-title"><Mic size={18}/><div><h3>Importar áudio</h3><p>Formatos aceitos: MP3, MP4, M4A, WAV, WebM, OGG e FLAC. Limite inicial: 24 MiB.</p></div></div>
+            <label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={(e)=>{setAudioFile(e.target.files?.[0] ?? null);setTranscription(null);setTranscriptionError("");}} /><AudioLines size={24}/><strong>{audioFile ? audioFile.name : "Selecionar arquivo de áudio"}</strong><span>{audioFile ? (audioFile.size/1024/1024).toFixed(2)+" MiB" : "Escolha uma gravação armazenada no computador"}</span></label>
+            <div className="form-footer"><span>O áudio original não é alterado por este processo.</span><button className="secondary-button" disabled={!audioFile || transcribing || !groqConfigured} onClick={async()=>{if(!audioFile)return;setTranscribing(true);setTranscriptionError("");setTranscription(null);try{const body=new FormData();body.append("file",audioFile);const response=await fetch("http://127.0.0.1:8000/api/transcription/file",{method:"POST",body});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Falha na transcrição.");setTranscription(data);}catch(error){setTranscriptionError(error instanceof Error?error.message:"Erro inesperado.");}finally{setTranscribing(false);}}}>{transcribing ? "Transcrevendo…" : "Transcrever com Groq"}</button></div>
+            {!groqConfigured && <p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend para habilitar a transcrição.</p>}
+            {transcriptionError && <p className="error-message">{transcriptionError}</p>}
+          </div>
+          {transcription && <div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição literal retornada pela Groq</h3><p>Modelo: {transcription.model}. Revise nomes próprios e palavras incertas antes de usar.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.length>0 && <div className="segment-list">{transcription.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</div>}
+        </section>}
+
         {tab === "report" && <section className="content narrow">
           <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados estruturados para contextualizar e preparar a publicação jornalística.</p></div><span className="autosave">{saved ? "Salvando…" : "Rascunho local"}</span></div>
           <div className="form-section"><div className="form-section-title"><FileText size={18}/><div><h3>Identificação</h3><p>Informações gerais da cobertura.</p></div></div><div className="form-grid">
@@ -138,13 +156,13 @@ function App() {
           <div className="form-footer"><span>Os campos são salvos automaticamente neste navegador.</span><button className="secondary-button" onClick={() => { const blob = new Blob([JSON.stringify(report,null,2)],{type:"application/json"}); const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download="sista-press-relatorio.json"; a.click(); URL.revokeObjectURL(url); }}>Exportar dados</button></div>
         </section>}
 
-        {tab !== "overview" && tab !== "report" && <section className="content"><div className="coming-panel"><div className="coming-icon"><ListChecks size={24}/></div><h2>{activeLabel}</h2><p>Este módulo está previsto na arquitetura e será implementado na próxima etapa. A interface-base e a navegação já estão preparadas.</p><div className="coming-note"><CircleHelp size={17}/> Nenhuma transcrição, pesquisa ou classificação fictícia será apresentada como dado real.</div></div></section>}
+        {tab !== "overview" && tab !== "report" && tab !== "audio" && <section className="content"><div className="coming-panel"><div className="coming-icon"><ListChecks size={24}/></div><h2>{activeLabel}</h2><p>Este módulo está previsto na arquitetura e será implementado na próxima etapa. A interface-base e a navegação já estão preparadas.</p><div className="coming-note"><CircleHelp size={17}/> Nenhuma transcrição, pesquisa ou classificação fictícia será apresentada como dado real.</div></div></section>}
       </main>
     </div>
   );
 }
 
-function Field({label,value,onChange,type="text",multiline=false,wide=false}:{label:string;value:string;onChange:(v:string)=>void;type?:string;multiline?:boolean;wide?:boolean}) {
+function formatTime(seconds:number) { const mins=Math.floor(seconds/60); const secs=(seconds%60).toFixed(1).padStart(4,"0"); return `${String(mins).padStart(2,"0")}:${secs}`; }\n\nfunction Field({label,value,onChange,type="text",multiline=false,wide=false}:{label:string;value:string;onChange:(v:string)=>void;type?:string;multiline?:boolean;wide?:boolean}) {
   return <label className={wide ? "field wide" : "field"}><span>{label}</span>{multiline ? <textarea value={value} onChange={(e)=>onChange(e.target.value)} rows={4} placeholder="Preencha quando tiver as informações…" /> : <input type={type} value={value} onChange={(e)=>onChange(e.target.value)} placeholder="Preencha quando tiver as informações…" />}</label>;
 }
 
