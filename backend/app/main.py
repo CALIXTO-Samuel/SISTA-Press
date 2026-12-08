@@ -21,7 +21,7 @@ app = FastAPI(
 
 origins = [
     item.strip()
-    for item in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    for item in os.getenv("CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173").split(",")
     if item.strip()
 ]
 app.add_middleware(
