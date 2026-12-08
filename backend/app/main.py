@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
+
+app = FastAPI(
+    title="SISTA Press API",
+    version="0.1.0",
+    description="API local para apoio à cobertura jornalística.",
+)
+
+origins = [
+    item.strip()
+    for item in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    if item.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type"],
+)
+
+
+class HealthResponse(BaseModel):
+    status: str
+    app: str
+    groq_configured: bool
+
+
+@app.get("/api/health", response_model=HealthResponse)
+def health() -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        app="SISTA Press",
+        groq_configured=bool(os.getenv("GROQ_API_KEY")),
+    )
+
+
+@app.get("/api/config")
+def public_config() -> dict[str, str | bool]:
+    """Retorna somente estado público; nunca expõe segredos."""
+    return {
+        "app_name": "SISTA Press",
+        "version": "0.1.0",
+        "groq_configured": bool(os.getenv("GROQ_API_KEY")),
+    }
