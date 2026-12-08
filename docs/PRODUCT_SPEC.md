@@ -3,6 +3,9 @@
 ## Objetivo
 Ferramenta pessoal para apoiar a cobertura jornalística do SISTA IV, desde a captação de áudio até a organização de informações e preparação de relatórios.
 
+## Estado de implementação
+A versão 0.2.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, salvamento de relatórios e transcrição de arquivos via Groq. Gravação contínua, transcrição progressiva, análise de IA, pesquisa de fontes, checagem automatizada e PDF final ainda estão pendentes.
+
 ## Navegação
 1. Painel
 2. Sessões
@@ -13,6 +16,9 @@ Ferramenta pessoal para apoiar a cobertura jornalística do SISTA IV, desde a ca
 7. Fontes
 8. Informações do relatório
 9. Exportações
+
+## Persistência
+Cada sessão deve conter seu relatório e suas transcrições. Na versão atual, sessões, relatórios e transcrições são armazenados em SQLite local. O banco padrão fica em `storage/sista_press.db`, ignorado pelo Git.
 
 ## Duas camadas de texto
 ### Transcrição literal
@@ -44,7 +50,7 @@ A classificação é provisória e acompanhada por justificativa, confiança cal
 ## Informações do relatório
 Campos estruturados: título, evento, data, local, horários, comissão/tribunal, tipo de sessão, tema, pauta, contexto, objetivo, participantes/delegações, principais acontecimentos, perguntas, respostas, decisões, cronologia, observações do jornalista, resumo assistido por IA, fontes utilizadas, autoria e estado editorial. Salvamento automático e edição manual.
 
-## Fluxo de áudio
+## Fluxo de áudio planejado
 - Seleção explícita do microfone.
 - Teste de nível antes da gravação.
 - Gravação contínua do original em arquivo local.
@@ -54,7 +60,7 @@ Campos estruturados: título, evento, data, local, horários, comissão/tribunal
 - Análise acionada após trechos estabilizarem, com atualização quando a transcrição for corrigida.
 - Importação de gravação já existente.
 
-A documentação atual da API Groq deve ser conferida durante a implementação. Não presumir suporte a streaming contínuo de áudio se o endpoint escolhido aceitar somente arquivos. Nesse caso, usar segmentos curtos com envio periódico e exibir claramente o atraso.
+A versão atual implementa somente a importação e transcrição de arquivos. Não anunciar suporte a áudio ao vivo antes da implementação e dos testes.
 
 ## Privacidade e integridade
 - Obter autorização da organização e informar participantes conforme as regras aplicáveis.
@@ -64,10 +70,3 @@ A documentação atual da API Groq deve ser conferida durante a implementação.
 - Não inventar falantes, fontes, citações, datas ou fatos.
 - Diferenciar dados observados, declarações, inferências e opiniões.
 - Toda classificação automática permanece sujeita a revisão humana.
-
-## Fora do primeiro protótipo
-- Identificação biométrica de falantes.
-- Publicação automática de matérias.
-- Veredito automático sem evidências.
-- Aplicativo móvel nativo.
-- Sincronização em nuvem sem decisão explícita de privacidade.
