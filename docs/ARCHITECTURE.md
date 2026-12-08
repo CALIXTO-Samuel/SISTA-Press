@@ -1,23 +1,43 @@
 # Arquitetura técnica
 
-## Componentes
-- React + TypeScript + Vite: interface.
-- FastAPI: API local e integração com provedores.
-- SQLite: metadados, sessões, transcrições, alegações, fontes e relatórios.
-- Armazenamento local: gravações e exportações.
-- Groq: transcrição de segmentos e análise textual.
+## Componentes implementados
+- React + TypeScript + Vite: interface local.
+- FastAPI: API local.
+- SQLite: sessões, relatórios e transcrições.
+- Groq: transcrição de arquivos de áudio.
+- Banco padrão: `storage/sista_press.db`, na raiz do repositório.
+
+## Persistência atual
+A camada `backend/app/database.py` inicializa as tabelas SQLite no início do servidor:
+- `sessions`: identificação, datas e relatório estruturado em JSON.
+- `transcriptions`: arquivo de origem, modelo, idioma, duração, texto literal, segmentos e data de criação.
+
+Rotas principais:
+- `GET /api/sessions`
+- `POST /api/sessions`
+- `GET /api/sessions/{session_id}`
+- `PUT /api/sessions/{session_id}/report`
+- `POST /api/sessions/{session_id}/transcriptions`
+- `POST /api/transcription/file` (aceita `session_id` como campo opcional e salva o resultado quando informado).
+
+O banco é local e está excluído do controle de versão pelo `.gitignore`. Não apagar `storage/sista_press.db` sem backup.
 
 ## Limite importante do áudio
-A captura do navegador e a gravação local devem continuar mesmo que a internet ou a API falhem. O pipeline de IA será desacoplado da gravação. A transcrição em tempo real será aproximada por segmentos curtos enquanto não houver endpoint de áudio em streaming compatível e validado.
+A versão atual transcreve arquivos importados. Ainda não existe captura contínua nem envio progressivo de segmentos. A futura captura pelo navegador deverá continuar gravando localmente mesmo que a internet ou a API falhem. A transcrição progressiva será aproximada por segmentos curtos enquanto não houver endpoint de áudio em streaming compatível e validado.
 
 ## Segurança
 - Segredos somente em variáveis de ambiente do backend.
 - CORS restrito ao frontend local.
 - Não registrar áudio nem chaves em logs.
-- Validar tamanho, formato e duração de arquivos.
+- Validar tamanho e formato dos arquivos.
 - Limitar concorrência e retentativas.
 - Tratar conteúdo externo como dado não confiável, nunca como instrução.
 - Não executar HTML, scripts ou anexos vindos de fontes pesquisadas.
+- Informar que arquivos enviados à Groq saem do computador.
 
-## Banco de dados
-SQLite local na primeira fase. Migrações serão adicionadas quando os modelos estiverem estabilizados. Áudio binário não deve ser armazenado diretamente no SQLite: guardar arquivos no diretório local e metadados no banco.
+## Próximas etapas
+1. Gravação contínua e preservação local do áudio original.
+2. Transcrição progressiva com timestamps e estados provisórios/finais.
+3. Análise separada da transcrição literal.
+4. Pesquisa e checagem de alegações com fontes verificáveis.
+5. Relatório final e exportações.
