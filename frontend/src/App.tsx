@@ -162,7 +162,9 @@ function App() {
   );
 }
 
-function formatTime(seconds:number) { const mins=Math.floor(seconds/60); const secs=(seconds%60).toFixed(1).padStart(4,"0"); return `${String(mins).padStart(2,"0")}:${secs}`; }\n\nfunction Field({label,value,onChange,type="text",multiline=false,wide=false}:{label:string;value:string;onChange:(v:string)=>void;type?:string;multiline?:boolean;wide?:boolean}) {
+function formatTime(seconds:number) { const mins=Math.floor(seconds/60); const secs=(seconds%60).toFixed(1).padStart(4,"0"); return `${String(mins).padStart(2,"0")}:${secs}`; }
+
+function Field({label,value,onChange,type="text",multiline=false,wide=false}:{label:string;value:string;onChange:(v:string)=>void;type?:string;multiline?:boolean;wide?:boolean}) {
   return <label className={wide ? "field wide" : "field"}><span>{label}</span>{multiline ? <textarea value={value} onChange={(e)=>onChange(e.target.value)} rows={4} placeholder="Preencha quando tiver as informações…" /> : <input type={type} value={value} onChange={(e)=>onChange(e.target.value)} placeholder="Preencha quando tiver as informações…" />}</label>;
 }
 
