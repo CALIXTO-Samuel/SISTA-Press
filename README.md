@@ -2,57 +2,69 @@
 
 Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
-O SISTA Press foi planejado para funcionar como uma aplicação web local no macOS, com interface no navegador, servidor local, armazenamento local e integração opcional com a API Groq para transcrição e análise de linguagem.
+Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado do projeto
+## Estado atual — versão 0.2.0
 
-**Fase inicial — fundação e protótipo.** Esta primeira versão estabelece a arquitetura, a documentação e a interface-base. A captura contínua, a transcrição progressiva, a pesquisa de fontes e a checagem automatizada serão implementadas e testadas em etapas. Não são funcionalidades concluídas nesta fase.
+**Implementado:**
+- Interface React + TypeScript.
+- API local com FastAPI.
+- Verificação da conexão com a Groq sem expor a chave.
+- Importação de arquivos de áudio e transcrição pela Groq.
+- Criação e seleção de sessões.
+- Persistência de sessões, relatórios e transcrições no SQLite.
+- Recuperação dos registros ao reiniciar a aplicação.
 
-## Princípios
+**Ainda não implementado:** gravação contínua pelo microfone, transcrição progressiva, análise da IA, pesquisa automatizada de fontes, checagem de fatos e exportação de relatório final em PDF.
 
-- Preservar o áudio original e a transcrição literal.
+## Princípios editoriais e técnicos
+
+- Preservar a transcrição literal e o áudio original.
 - Manter a análise da IA separada da fala original.
-- Vincular cada análise ao trecho, participante e timestamp correspondentes.
-- Exibir fontes, links, trechos de evidência e limitações.
+- Vincular análises a trechos e timestamps.
+- Exibir fontes, evidências favoráveis e contrárias e limitações.
 - Nunca classificar ausência de evidência como falsidade.
 - Permitir revisão humana e histórico de alterações.
 - Guardar credenciais no backend, nunca no navegador.
-- Informar quando recursos dependem de internet ou de serviços externos.
 - Gravar somente com autorização e transparência adequadas.
 
-## Arquitetura planejada
+## Arquitetura
 
 - **Frontend:** React + TypeScript + Vite.
 - **Backend:** Python + FastAPI.
-- **Banco local:** SQLite.
-- **IA:** Groq API, configurável por variáveis de ambiente.
-- **Áudio:** captura no navegador e importação de arquivos.
-- **Transcrição:** segmentos de áudio enviados à API de transcrição Groq.
-- **Checagem:** pipeline de alegações, pesquisa de fontes, evidências e classificação provisória.
+- **Banco local:** SQLite em `storage/sista_press.db` na raiz do repositório.
+- **IA:** Groq API, configurada por variáveis de ambiente.
+- **Transcrição atual:** envio de arquivo à API Groq; não é streaming de áudio ao vivo.
 
 ## Desenvolvimento local
 
-### Requisitos
+Requisitos: macOS ou Linux, Node.js LTS, npm e Python 3.11 ou superior.
 
-- macOS ou Linux
-- Node.js LTS e npm
-- Python 3.11 ou superior
-- Chave de API Groq para testar recursos de IA
+### 1. Configurar o ambiente
 
-### Backend
+Na raiz do repositório:
+
+```bash
+cp .env.example .env
+```
+
+Edite o arquivo `.env` e preencha `GROQ_API_KEY`. Não compartilhe esse arquivo.
+
+### 2. Iniciar o backend
 
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp ../.env.example .env
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload
 ```
 
-### Frontend
+A API ficará em `http://127.0.0.1:8000`.
 
-Em outro terminal:
+### 3. Iniciar o frontend
+
+Em outro terminal, na raiz do repositório:
 
 ```bash
 cd frontend
@@ -60,11 +72,23 @@ npm install
 npm run dev
 ```
 
-O frontend estará disponível no endereço informado pelo Vite; a API local ficará em `http://127.0.0.1:8000`.
+Abra o endereço local exibido pelo Vite, normalmente `http://127.0.0.1:5173`.
+
+### 4. Testes do banco local
+
+Com o ambiente virtual ativado e dentro de `backend`:
+
+```bash
+python -m unittest discover -s tests
+```
+
+## Dados e cópias de segurança
+
+O banco é criado automaticamente em `storage/sista_press.db`. Essa pasta é ignorada pelo Git e não é enviada ao GitHub. Para fazer backup, feche o backend e copie o arquivo do banco para um local seguro. Não apague o banco se quiser preservar sessões e transcrições.
 
 ## Segurança e privacidade
 
-Não coloque a chave Groq em arquivos do frontend, commits, issues ou capturas de tela. O arquivo `.env` é local e ignorado pelo Git. O envio de áudio à Groq é uma transmissão para serviço externo e deve ser claramente informado; o modo local/offline não deve ser anunciado como disponível até ser implementado e validado.
+A chave Groq deve permanecer no arquivo `.env` local, ignorado pelo Git. O envio de áudio à Groq é uma transmissão para serviço externo e deve ser informado aos participantes e autorizado pela organização. A aplicação ainda não oferece gravação contínua nem modo offline de transcrição.
 
 ## Documentação
 
