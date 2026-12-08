@@ -15,7 +15,7 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - Persistência de sessões, relatórios e transcrições no SQLite.
 - Recuperação dos registros ao reiniciar a aplicação.
 
-**Ainda não implementado:** gravação contínua pelo microfone, transcrição progressiva, análise da IA, pesquisa automatizada de fontes, checagem de fatos e exportação de relatório final em PDF.
+**Implementado nesta etapa:** gravação pelo microfone no navegador, com autorização confirmada na interface. Ao parar, o arquivo é baixado no computador e fica selecionado para transcrição manual pela Groq.\n\n**Ainda não implementado:** gravação enviada automaticamente ao armazenamento do aplicativo, transcrição progressiva durante a fala, análise da IA, pesquisa automatizada de fontes, checagem de fatos e exportação de relatório final em PDF.
 
 ## Princípios editoriais e técnicos
 
