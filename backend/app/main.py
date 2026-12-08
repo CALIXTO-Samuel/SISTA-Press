@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from . import database
 from .groq_service import transcribe_audio
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,7 +17,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.1.0",
+    version="0.2.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -39,37 +41,74 @@ class HealthResponse(BaseModel):
     groq_configured: bool
 
 
+class SessionCreate(BaseModel):
+    title: str = Field(default="Nova cobertura", min_length=1, max_length=180)
+    event: str = Field(default="", max_length=180)
+
+
+class ReportPayload(BaseModel):
+    report: dict[str, Any]
+
+
+@app.on_event("startup")
+def startup() -> None:
+    database.initialize()
+
+
 @app.get("/api/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-    return HealthResponse(
-        status="ok",
-        app="SISTA Press",
-        groq_configured=bool(os.getenv("GROQ_API_KEY")),
-    )
+    return HealthResponse(status="ok", app="SISTA Press",
+                          groq_configured=bool(os.getenv("GROQ_API_KEY")))
 
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    """Retorna somente estado público; nunca expõe segredos."""
-    return {
-        "app_name": "SISTA Press",
-        "version": "0.1.0",
-        "groq_configured": bool(os.getenv("GROQ_API_KEY")),
-    }
+    return {"app_name": "SISTA Press", "version": "0.2.0",
+            "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
+
+
+@app.get("/api/sessions")
+def sessions_list() -> list[dict[str, Any]]:
+    return database.list_sessions()
+
+
+@app.post("/api/sessions")
+def sessions_create(payload: SessionCreate) -> dict[str, Any]:
+    return database.create_session(payload.title.strip(), payload.event.strip())
+
+
+@app.get("/api/sessions/{session_id}")
+def sessions_get(session_id: str) -> dict[str, Any]:
+    result = database.get_session(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.put("/api/sessions/{session_id}/report")
+def sessions_update_report(session_id: str, payload: ReportPayload) -> dict[str, bool]:
+    if not database.update_report(session_id, payload.report):
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return {"saved": True}
+
+
+@app.post("/api/sessions/{session_id}/transcriptions")
+def sessions_save_transcription(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    filename = str(payload.get("filename") or "audio")
+    result = database.save_transcription(session_id, filename, payload)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
 
 
 @app.post("/api/transcription/file")
-async def transcription_file(file: UploadFile = File(...)) -> dict:
-    """Transcreve um arquivo de áudio via Groq.
-
-    O limite inicial de upload é 24 MiB. A gravação contínua e o envio
-    segmentado serão implementados em uma etapa posterior.
-    """
+async def transcription_file(
+    file: UploadFile = File(...),
+    session_id: str | None = Form(default=None),
+) -> dict[str, Any]:
     if not os.getenv("GROQ_API_KEY"):
-        raise HTTPException(
-            status_code=503,
-            detail="Groq não configurada. Adicione GROQ_API_KEY ao arquivo .env local.",
-        )
+        raise HTTPException(status_code=503,
+                            detail="Groq não configurada. Adicione GROQ_API_KEY ao arquivo .env local.")
 
     filename = file.filename or "audio"
     extension = Path(filename).suffix.lower()
@@ -84,10 +123,16 @@ async def transcription_file(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=413, detail="O arquivo excede o limite inicial de 24 MiB.")
 
     try:
-        return transcribe_audio(filename, data)
+        result = transcribe_audio(filename, data)
     except Exception as exc:
-        # Não devolver mensagens internas do SDK, que podem conter detalhes do serviço.
         raise HTTPException(
             status_code=502,
             detail="Não foi possível concluir a transcrição pela Groq. Verifique a conexão, o modelo e a configuração.",
         ) from exc
+
+    if session_id:
+        saved = database.save_transcription(session_id, filename, result)
+        if saved is None:
+            raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+        result["saved_transcription_id"] = saved["id"]
+    return result
