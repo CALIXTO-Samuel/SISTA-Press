@@ -11,13 +11,14 @@ from pydantic import BaseModel, Field
 
 from . import database
 from .groq_service import analyze_note, analyze_transcription, create_consolidated_text, transcribe_audio
+from .research_service import investigate_session
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.7.0",
+    version="0.8.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -99,7 +100,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.7.0",
+    return {"app_name": "SISTA Press", "version": "0.8.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
@@ -322,6 +323,22 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Anotação não encontrada.")
     return saved
 
+
+
+@app.post("/api/sessions/{session_id}/investigate")
+def session_investigate(session_id: str) -> dict[str, Any]:
+    """Analisa materiais novos, extrai afirmações e pesquisa fontes externas."""
+    try:
+        return investigate_session(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="A investigação automática não foi concluída. Os registros originais foram preservados.",
+        ) from exc
 
 
 @app.get("/api/sessions/{session_id}/claims")
