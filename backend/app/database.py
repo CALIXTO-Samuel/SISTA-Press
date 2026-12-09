@@ -90,6 +90,41 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_notes_session
             ON notes(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS claims (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            transcription_id TEXT REFERENCES transcriptions(id) ON DELETE SET NULL,
+            segment_index INTEGER,
+            exact_quote TEXT NOT NULL DEFAULT '',
+            normalized_claim TEXT NOT NULL,
+            speaker TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'Não verificada',
+            confidence TEXT NOT NULL DEFAULT '',
+            rationale TEXT NOT NULL DEFAULT '',
+            editorial_notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_claims_session ON claims(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS evidence (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            claim_id TEXT REFERENCES claims(id) ON DELETE SET NULL,
+            title TEXT NOT NULL,
+            institution TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            publication_date TEXT NOT NULL DEFAULT '',
+            accessed_at TEXT NOT NULL DEFAULT '',
+            excerpt TEXT NOT NULL DEFAULT '',
+            page_section TEXT NOT NULL DEFAULT '',
+            relation TEXT NOT NULL DEFAULT 'Contexto',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_evidence_session ON evidence(session_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_evidence_claim ON evidence(claim_id);
         """)
 
 
@@ -438,3 +473,154 @@ def delete_session_ai_analyses(session_id: str) -> bool:
             (json.dumps(report, ensure_ascii=False), now(), session_id),
         )
     return True
+
+
+
+def _claim_row(row: sqlite3.Row) -> dict[str, Any]:
+    return dict(row)
+
+
+def list_claims(session_id: str) -> list[dict[str, Any]] | None:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        rows = db.execute(
+            "SELECT * FROM claims WHERE session_id=? ORDER BY updated_at DESC",
+            (session_id,),
+        ).fetchall()
+    return [_claim_row(row) for row in rows]
+
+
+def create_claim(session_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    claim_id, timestamp = str(uuid4()), now()
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        transcription_id = data.get("transcription_id") or None
+        if transcription_id:
+            linked = db.execute(
+                "SELECT 1 FROM transcriptions WHERE id=? AND session_id=?",
+                (transcription_id, session_id),
+            ).fetchone()
+            if not linked:
+                raise ValueError("A transcrição selecionada não pertence a esta sessão.")
+        db.execute(
+            """INSERT INTO claims
+            (id,session_id,transcription_id,segment_index,exact_quote,normalized_claim,
+             speaker,status,confidence,rationale,editorial_notes,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (claim_id, session_id, transcription_id, data.get("segment_index"),
+             data.get("exact_quote", ""), data["normalized_claim"], data.get("speaker", ""),
+             data.get("status", "Não verificada"), data.get("confidence", ""),
+             data.get("rationale", ""), data.get("editorial_notes", ""), timestamp, timestamp),
+        )
+        row = db.execute("SELECT * FROM claims WHERE id=?", (claim_id,)).fetchone()
+    return _claim_row(row)
+
+
+def update_claim(session_id: str, claim_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    timestamp = now()
+    with connect() as db:
+        transcription_id = data.get("transcription_id") or None
+        if transcription_id:
+            linked = db.execute(
+                "SELECT 1 FROM transcriptions WHERE id=? AND session_id=?",
+                (transcription_id, session_id),
+            ).fetchone()
+            if not linked:
+                raise ValueError("A transcrição selecionada não pertence a esta sessão.")
+        cursor = db.execute(
+            """UPDATE claims SET transcription_id=?,segment_index=?,exact_quote=?,
+            normalized_claim=?,speaker=?,status=?,confidence=?,rationale=?,
+            editorial_notes=?,updated_at=? WHERE id=? AND session_id=?""",
+            (transcription_id, data.get("segment_index"), data.get("exact_quote", ""),
+             data["normalized_claim"], data.get("speaker", ""), data.get("status", "Não verificada"),
+             data.get("confidence", ""), data.get("rationale", ""),
+             data.get("editorial_notes", ""), timestamp, claim_id, session_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = db.execute("SELECT * FROM claims WHERE id=?", (claim_id,)).fetchone()
+    return _claim_row(row)
+
+
+def delete_claim(session_id: str, claim_id: str) -> bool:
+    with connect() as db:
+        cursor = db.execute(
+            "DELETE FROM claims WHERE id=? AND session_id=?", (claim_id, session_id)
+        )
+    return cursor.rowcount > 0
+
+
+def _evidence_row(row: sqlite3.Row) -> dict[str, Any]:
+    return dict(row)
+
+
+def list_evidence(session_id: str) -> list[dict[str, Any]] | None:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        rows = db.execute(
+            "SELECT * FROM evidence WHERE session_id=? ORDER BY updated_at DESC",
+            (session_id,),
+        ).fetchall()
+    return [_evidence_row(row) for row in rows]
+
+
+def create_evidence(session_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    evidence_id, timestamp = str(uuid4()), now()
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        claim_id = data.get("claim_id") or None
+        if claim_id and not db.execute(
+            "SELECT 1 FROM claims WHERE id=? AND session_id=?", (claim_id, session_id)
+        ).fetchone():
+            raise ValueError("A afirmação selecionada não pertence a esta sessão.")
+        db.execute(
+            """INSERT INTO evidence
+            (id,session_id,claim_id,title,institution,author,url,publication_date,
+             accessed_at,excerpt,page_section,relation,notes,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (evidence_id, session_id, claim_id, data["title"], data.get("institution", ""),
+             data.get("author", ""), data.get("url", ""), data.get("publication_date", ""),
+             data.get("accessed_at", ""), data.get("excerpt", ""), data.get("page_section", ""),
+             data.get("relation", "Contexto"), data.get("notes", ""), timestamp, timestamp),
+        )
+        row = db.execute("SELECT * FROM evidence WHERE id=?", (evidence_id,)).fetchone()
+    return _evidence_row(row)
+
+
+def update_evidence(session_id: str, evidence_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    timestamp = now()
+    with connect() as db:
+        claim_id = data.get("claim_id") or None
+        if claim_id and not db.execute(
+            "SELECT 1 FROM claims WHERE id=? AND session_id=?", (claim_id, session_id)
+        ).fetchone():
+            raise ValueError("A afirmação selecionada não pertence a esta sessão.")
+        cursor = db.execute(
+            """UPDATE evidence SET claim_id=?,title=?,institution=?,author=?,url=?,
+            publication_date=?,accessed_at=?,excerpt=?,page_section=?,relation=?,notes=?,
+            updated_at=? WHERE id=? AND session_id=?""",
+            (claim_id, data["title"], data.get("institution", ""), data.get("author", ""),
+             data.get("url", ""), data.get("publication_date", ""), data.get("accessed_at", ""),
+             data.get("excerpt", ""), data.get("page_section", ""), data.get("relation", "Contexto"),
+             data.get("notes", ""), timestamp, evidence_id, session_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = db.execute("SELECT * FROM evidence WHERE id=?", (evidence_id,)).fetchone()
+    return _evidence_row(row)
+
+
+def delete_evidence(session_id: str, evidence_id: str) -> bool:
+    with connect() as db:
+        cursor = db.execute(
+            "DELETE FROM evidence WHERE id=? AND session_id=?", (evidence_id, session_id)
+        )
+    return cursor.rowcount > 0
