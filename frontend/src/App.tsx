@@ -278,7 +278,6 @@ type Note = {
 };
 
 function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:boolean}) {
-  const [author,setAuthor]=useState("");
   const [category,setCategory]=useState("observacao");
   const [content,setContent]=useState("");
   const [notes,setNotes]=useState<Note[]>([]);
@@ -309,7 +308,7 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
     try {
       const response=await fetch(`${API}/api/sessions/${sessionId}/notes`,{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({author:author.trim(),category,content:content.trim()})
+        body:JSON.stringify({category,content:content.trim()})
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.detail||"Não foi possível salvar a anotação.");
@@ -334,7 +333,6 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
     <div className="form-section">
       <div className="form-section-title"><StickyNote size={18}/><div><h3>Nova anotação</h3><p>Use este espaço para relatos, percepções pessoais, informações recebidas ou pontos que merecem atenção.</p></div></div>
       <div className="form-grid">
-        <Field label="Autor / voluntário (opcional)" value={author} onChange={setAuthor}/>
         <label className="field"><span>Tipo de registro</span><select value={category} onChange={e=>setCategory(e.target.value)}><option value="relato">Relato de algo presenciado</option><option value="observacao">Observação</option><option value="percepcao">Percepção pessoal</option><option value="duvida">Dúvida ou ponto a investigar</option><option value="outro">Outro</option></select></label>
         <Field label="Anotação" value={content} onChange={setContent} multiline wide/>
       </div>
@@ -344,7 +342,7 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
     <div className="section-heading"><h3>Registros desta sessão</h3><span>{notes.length} anotação(ões)</span></div>
     {loading?<Empty text="Carregando anotações…"/>:notes.length===0?<Empty text="Ainda não há anotações nesta sessão."/>:
       <div className="transcript-history">{notes.map(note=><article className="form-section note-card" key={note.id}>
-        <div className="form-section-title"><StickyNote size={18}/><div><h3>{note.category==="relato"?"Relato":note.category==="percepcao"?"Percepção pessoal":note.category==="duvida"?"Dúvida":note.category==="observacao"?"Observação":"Outro registro"}</h3><p>{note.author||"Autor não informado"} · {new Date(note.created_at).toLocaleString("pt-BR")}</p></div></div>
+        <div className="form-section-title"><StickyNote size={18}/><div><h3>{note.category==="relato"?"Relato":note.category==="percepcao"?"Percepção pessoal":note.category==="duvida"?"Dúvida":note.category==="observacao"?"Observação":"Outro registro"}</h3><p>{new Date(note.created_at).toLocaleString("pt-BR")}</p></div></div>
         <div className="note-original"><span className="eyebrow">TEXTO ORIGINAL · SEM REESCRITA</span><p>{note.content}</p></div>
         {note.ai_analysis?.resumo&&<div className="note-analysis"><div className="note-analysis-head"><strong>Análise editorial da IA</strong><span className={note.ai_analysis.relevancia==="alta"?"relevance high":note.ai_analysis.relevancia==="baixa"?"relevance low":"relevance medium"}>Relevância {note.ai_analysis.relevancia||"não definida"}</span></div><p>{note.ai_analysis.resumo}</p>
           {(note.ai_analysis.motivos_relevancia??[]).length>0&&<><strong>Por que pode ser importante</strong><ul>{(note.ai_analysis.motivos_relevancia??[]).map((item,i)=><li key={i}>{item}</li>)}</ul></>}
