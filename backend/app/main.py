@@ -17,7 +17,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.6.0",
+    version="0.7.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -73,7 +73,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.6.0",
+    return {"app_name": "SISTA Press", "version": "0.7.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
