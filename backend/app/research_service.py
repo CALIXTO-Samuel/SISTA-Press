@@ -337,7 +337,7 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
     elif status == "Contradita" and len(opposing_domains) < 2:
         status = "Não verificada"
         confidence = "Baixa"
-    elif status == "Divergente" and not (supporting_domains and opposing_domains):
+    elif status == "Divergente" and not (supporting_domains and opposing_domains and len(supporting_domains | opposing_domains) >= 2):
         status = "Não verificada"
         confidence = "Baixa"
     return {
