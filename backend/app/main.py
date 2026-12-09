@@ -145,7 +145,26 @@ async def transcription_file(
         if saved is None:
             raise HTTPException(status_code=404, detail="Sessão não encontrada.")
         result["saved_transcription_id"] = saved["id"]
+        try:
+            audio_record = database.save_audio_file(
+                session_id, saved["id"], filename, data,
+                file.content_type or "application/octet-stream",
+            )
+        except Exception as exc:
+            database.delete_transcription(session_id, saved["id"])
+            raise HTTPException(status_code=500, detail="A transcrição foi processada, mas não foi possível guardar o áudio no SISTA Press.") from exc
+        if audio_record is None:
+            database.delete_transcription(session_id, saved["id"])
+            raise HTTPException(status_code=404, detail="Sessão ou transcrição não encontrada.")
+        result["saved_audio_id"] = audio_record["id"]
     return result
+
+
+@app.delete("/api/sessions/{session_id}/audio/{audio_id}")
+def audio_delete(session_id: str, audio_id: str) -> dict[str, bool]:
+    if not database.delete_audio_file(session_id, audio_id):
+        raise HTTPException(status_code=404, detail="Áudio não encontrado nesta sessão.")
+    return {"deleted": True}
 
 
 @app.post("/api/sessions/{session_id}/transcriptions/{transcription_id}/analyze")
