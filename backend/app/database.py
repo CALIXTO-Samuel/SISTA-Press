@@ -57,6 +57,14 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_transcriptions_session
             ON transcriptions(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS transcription_analyses (
+            id TEXT PRIMARY KEY,
+            transcription_id TEXT NOT NULL UNIQUE REFERENCES transcriptions(id) ON DELETE CASCADE,
+            analysis_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS notes (
             id TEXT PRIMARY KEY,
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -194,3 +202,37 @@ def save_note_analysis(note_id: str, analysis: dict[str, Any]) -> dict[str, Any]
             return None
         row = db.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
     return _note_row(row)
+
+
+def get_transcription_analysis(transcription_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        row = db.execute(
+            "SELECT * FROM transcription_analyses WHERE transcription_id=?",
+            (transcription_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    item = dict(row)
+    item["analysis"] = json.loads(item.pop("analysis_json") or "{}")
+    return item
+
+
+def save_transcription_analysis(transcription_id: str, analysis: dict[str, Any]) -> dict[str, Any] | None:
+    timestamp = now()
+    analysis_id = str(uuid4())
+    with connect() as db:
+        exists = db.execute(
+            "SELECT 1 FROM transcriptions WHERE id=?", (transcription_id,)
+        ).fetchone()
+        if not exists:
+            return None
+        db.execute(
+            """INSERT INTO transcription_analyses
+            (id, transcription_id, analysis_json, created_at, updated_at)
+            VALUES(?,?,?,?,?)
+            ON CONFLICT(transcription_id) DO UPDATE SET
+                analysis_json=excluded.analysis_json,
+                updated_at=excluded.updated_at""",
+            (analysis_id, transcription_id, json.dumps(analysis, ensure_ascii=False), timestamp, timestamp),
+        )
+    return get_transcription_analysis(transcription_id)
