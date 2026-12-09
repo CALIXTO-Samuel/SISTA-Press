@@ -200,6 +200,45 @@ def create_note(session_id: str, category: str, content: str) -> dict[str, Any] 
     return _note_row(row)
 
 
+def _invalidate_consolidated_text(db: sqlite3.Connection, session_id: str) -> None:
+    row = db.execute("SELECT report_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+    if row is None:
+        return
+    report = json.loads(row["report_json"] or "{}")
+    report.pop("consolidated_text", None)
+    report.pop("consolidated_updated_at", None)
+    db.execute(
+        "UPDATE sessions SET report_json=?, updated_at=? WHERE id=?",
+        (json.dumps(report, ensure_ascii=False), now(), session_id),
+    )
+
+
+def update_note(session_id: str, note_id: str, category: str, content: str) -> dict[str, Any] | None:
+    timestamp = now()
+    with connect() as db:
+        cursor = db.execute(
+            """UPDATE notes SET category=?, content=?, ai_analysis_json='{}',
+            analysis_status='pending', updated_at=? WHERE id=? AND session_id=?""",
+            (category, content, timestamp, note_id, session_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        _invalidate_consolidated_text(db, session_id)
+        row = db.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
+    return _note_row(row)
+
+
+def delete_note(session_id: str, note_id: str) -> bool:
+    with connect() as db:
+        cursor = db.execute(
+            "DELETE FROM notes WHERE id=? AND session_id=?", (note_id, session_id)
+        )
+        if cursor.rowcount == 0:
+            return False
+        _invalidate_consolidated_text(db, session_id)
+    return True
+
+
 def save_note_analysis(note_id: str, analysis: dict[str, Any]) -> dict[str, Any] | None:
     timestamp = now()
     with connect() as db:
