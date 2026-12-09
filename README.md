@@ -24,7 +24,7 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 **Ainda não implementado:**
 - Checagem factual com pesquisa externa e fontes verificáveis.
 - Biblioteca de fontes e vinculação de evidências a alegações.
-- Atualização automática do texto consolidado quando novos registros são adicionados (por enquanto, é necessário clicar em Atualizar com novos registros).
+- Atualização manual do texto consolidado quando novos registros são adicionados, pelo botão Atualizar com novos registros.
 - Transcrição progressiva durante a gravação.
 - Armazenamento automático do áudio original no SQLite.
 - Exportação editorial final em PDF.
