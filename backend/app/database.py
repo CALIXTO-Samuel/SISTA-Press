@@ -380,6 +380,8 @@ def _invalidate_consolidated_text(db: sqlite3.Connection, session_id: str) -> No
 def update_note(session_id: str, note_id: str, category: str, content: str) -> dict[str, Any] | None:
     timestamp = now()
     with connect() as db:
+        # Claims derived from the previous note text must not survive an edit.
+        db.execute("DELETE FROM claims WHERE source_note_id=? AND session_id=?", (note_id, session_id))
         cursor = db.execute(
             """UPDATE notes SET category=?, content=?, ai_analysis_json='{}',
             analysis_status='pending', updated_at=? WHERE id=? AND session_id=?""",
@@ -394,6 +396,7 @@ def update_note(session_id: str, note_id: str, category: str, content: str) -> d
 
 def delete_note(session_id: str, note_id: str) -> bool:
     with connect() as db:
+        db.execute("DELETE FROM claims WHERE source_note_id=? AND session_id=?", (note_id, session_id))
         cursor = db.execute(
             "DELETE FROM notes WHERE id=? AND session_id=?", (note_id, session_id)
         )
