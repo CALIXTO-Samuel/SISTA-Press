@@ -235,7 +235,7 @@ function App() {
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.length>0&&<div className="segment-list">{transcription.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
           {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.length>0&&<div className="segment-list">{item.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
-          {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
+          {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
           {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
           {tab === "report" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados editoriais associados à sessão selecionada.</p></div><span className="autosave">{saved==="saving"?"Salvando…":saved==="error"?"Falha ao salvar":"Salvo no SQLite"}</span></div>
@@ -280,13 +280,17 @@ type Note = {
   updated_at: string;
 };
 
-function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:boolean}) {
+function NotesPanel({sessionId,groqConfigured,onChanged}:{sessionId:string;groqConfigured:boolean;onChanged:()=>Promise<void>}) {
   const [category,setCategory]=useState("observacao");
   const [content,setContent]=useState("");
   const [notes,setNotes]=useState<Note[]>([]);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [analyzing,setAnalyzing]=useState("");
+  const [editingId,setEditingId]=useState("");
+  const [editCategory,setEditCategory]=useState("observacao");
+  const [editContent,setEditContent]=useState("");
+  const [noteActionBusy,setNoteActionBusy]=useState("");
   const [error,setError]=useState("");
 
   async function loadNotes() {
@@ -321,6 +325,45 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
     finally {setSaving(false);}
   }
 
+  function beginEdit(note:Note) {
+    setEditingId(note.id);setEditCategory(note.category);setEditContent(note.content);setError("");
+  }
+
+  function cancelEdit() {
+    setEditingId("");setEditContent("");setError("");
+  }
+
+  async function saveEdit(noteId:string) {
+    if(editContent.trim().length<3){setError("A anotação precisa ter pelo menos três caracteres.");return;}
+    setNoteActionBusy(noteId);setError("");
+    try {
+      const response=await fetch(`${API}/api/sessions/${sessionId}/notes/${noteId}`,{
+        method:"PUT",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({category:editCategory,content:editContent.trim()})
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível atualizar a anotação.");
+      setNotes(current=>current.map(note=>note.id===noteId?data:note));
+      cancelEdit();
+      await onChanged();
+    } catch(err) {setError(err instanceof Error?err.message:"Erro ao atualizar a anotação.");}
+    finally {setNoteActionBusy("");}
+  }
+
+  async function removeNote(noteId:string) {
+    if(!window.confirm("Excluir esta anotação permanentemente? A transcrição e as demais anotações serão preservadas."))return;
+    setNoteActionBusy(noteId);setError("");
+    try {
+      const response=await fetch(`${API}/api/sessions/${sessionId}/notes/${noteId}`,{method:"DELETE"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível excluir a anotação.");
+      setNotes(current=>current.filter(note=>note.id!==noteId));
+      if(editingId===noteId)cancelEdit();
+      await onChanged();
+    } catch(err) {setError(err instanceof Error?err.message:"Erro ao excluir a anotação.");}
+    finally {setNoteActionBusy("");}
+  }
+
   async function analyzeNote(noteId:string) {
     setAnalyzing(noteId);setError("");
     try {
@@ -346,15 +389,20 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
     {loading?<Empty text="Carregando anotações…"/>:notes.length===0?<Empty text="Ainda não há anotações nesta sessão."/>:
       <div className="transcript-history">{notes.map(note=><article className="form-section note-card" key={note.id}>
         <div className="form-section-title"><StickyNote size={18}/><div><h3>{note.category==="relato"?"Relato":note.category==="percepcao"?"Percepção pessoal":note.category==="duvida"?"Dúvida":note.category==="observacao"?"Observação":"Outro registro"}</h3><p>{new Date(note.created_at).toLocaleString("pt-BR")}</p></div></div>
-        <div className="note-original"><span className="eyebrow">TEXTO ORIGINAL · SEM REESCRITA</span><p>{note.content}</p></div>
-        {note.ai_analysis?.resumo&&<div className="note-analysis"><div className="note-analysis-head"><strong>Análise editorial da IA</strong><span className={note.ai_analysis.relevancia==="alta"?"relevance high":note.ai_analysis.relevancia==="baixa"?"relevance low":"relevance medium"}>Relevância {note.ai_analysis.relevancia||"não definida"}</span></div><p>{note.ai_analysis.resumo}</p>
+        {editingId===note.id?<div className="form-section note-edit-fields">
+          <label className="field"><span>Tipo de registro</span><select value={editCategory} onChange={e=>setEditCategory(e.target.value)}><option value="relato">Relato de algo presenciado</option><option value="observacao">Observação</option><option value="percepcao">Percepção pessoal</option><option value="duvida">Dúvida ou ponto a investigar</option><option value="outro">Outro</option></select></label>
+          <Field label="Corrigir anotação" value={editContent} onChange={setEditContent} multiline wide/>
+          <div className="button-row"><button className="secondary-button" disabled={noteActionBusy===note.id} onClick={()=>saveEdit(note.id)}>{noteActionBusy===note.id?"Salvando…":"Salvar alterações"}</button><button className="secondary-button" disabled={noteActionBusy===note.id} onClick={cancelEdit}>Cancelar</button></div>
+          <small>A análise anterior será apagada. Depois de salvar, você poderá analisar novamente.</small>
+        </div>:<div className="note-original"><span className="eyebrow">TEXTO ORIGINAL · SEM REESCRITA</span><p>{note.content}</p></div>}
+        {editingId!==note.id&&note.ai_analysis?.resumo&&<div className="note-analysis"><div className="note-analysis-head"><strong>Análise editorial da IA</strong><span className={note.ai_analysis.relevancia==="alta"?"relevance high":note.ai_analysis.relevancia==="baixa"?"relevance low":"relevance medium"}>Relevância {note.ai_analysis.relevancia||"não definida"}</span></div><p>{note.ai_analysis.resumo}</p>
           {(note.ai_analysis.motivos_relevancia??[]).length>0&&<><strong>Por que pode ser importante</strong><ul>{(note.ai_analysis.motivos_relevancia??[]).map((item,i)=><li key={i}>{item}</li>)}</ul></>}
           {(note.ai_analysis.pontos_para_relatorio??[]).length>0&&<><strong>Pontos que podem contribuir para o relatório</strong><ul>{(note.ai_analysis.pontos_para_relatorio??[]).map((item,i)=><li key={i}>{item}</li>)}</ul></>}
           {(note.ai_analysis.verificacoes_sugeridas??[]).length>0&&<><strong>O que merece verificação</strong><ul>{(note.ai_analysis.verificacoes_sugeridas??[]).map((item,i)=><li key={i}>{item}</li>)}</ul></>}
           {(note.ai_analysis.cuidados_editoriais??[]).length>0&&<><strong>Cuidados editoriais</strong><ul>{(note.ai_analysis.cuidados_editoriais??[]).map((item,i)=><li key={i}>{item}</li>)}</ul></>}
           <small>{note.ai_analysis.disclaimer} · Modelo: {note.ai_analysis.model}</small>
         </div>}
-        <div className="note-actions"><span>{note.ai_analysis?.resumo?"Análise salva":"Ainda não analisada"}</span><button className="secondary-button" disabled={!groqConfigured||analyzing!==""} onClick={()=>analyzeNote(note.id)}>{analyzing===note.id?"Analisando…":note.ai_analysis?.resumo?"Analisar novamente":"Analisar com IA"}</button></div>
+        <div className="note-actions"><span>{note.ai_analysis?.resumo?"Análise salva":note.analysis_status==="pending"?"Sem análise atual":"Ainda não analisada"}</span><div className="button-row">{editingId!==note.id&&<><button className="secondary-button" disabled={noteActionBusy!==""||analyzing!==""} onClick={()=>beginEdit(note)}>Editar</button><button className="danger-button" disabled={noteActionBusy!==""||analyzing!==""} onClick={()=>removeNote(note.id)}>Excluir</button><button className="secondary-button" disabled={!groqConfigured||analyzing!==""||noteActionBusy!==""} onClick={()=>analyzeNote(note.id)}>{analyzing===note.id?"Analisando…":note.ai_analysis?.resumo?"Analisar novamente":"Analisar com IA"}</button></>}</div></div>
       </article>)}
     </div>}
     {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no backend para habilitar a análise por IA. O salvamento das anotações funciona sem a Groq.</p>}
