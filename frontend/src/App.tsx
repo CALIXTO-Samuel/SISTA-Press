@@ -258,7 +258,6 @@ export default App;
 type Note = {
   id: string;
   session_id: string;
-  author: string;
   category: string;
   content: string;
   ai_analysis: {
