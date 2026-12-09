@@ -57,6 +57,18 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_transcriptions_session
             ON transcriptions(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS audio_files (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            transcription_id TEXT NOT NULL UNIQUE REFERENCES transcriptions(id) ON DELETE CASCADE,
+            filename TEXT NOT NULL,
+            storage_path TEXT NOT NULL,
+            mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_audio_files_session
+            ON audio_files(session_id, created_at);
         CREATE TABLE IF NOT EXISTS transcription_analyses (
             id TEXT PRIMARY KEY,
             transcription_id TEXT NOT NULL UNIQUE REFERENCES transcriptions(id) ON DELETE CASCADE,
@@ -114,6 +126,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         ).fetchall()
     result = dict(row)
     result["report"] = json.loads(result.pop("report_json") or "{}")
+    result["audio_files"] = list_audio_files(session_id)
     result["transcriptions"] = []
     for item in transcripts:
         transcript = dict(item)
@@ -163,6 +176,83 @@ def save_transcription(session_id: str, filename: str, data: dict[str, Any]) -> 
             "model": data.get("model", ""), "language": data.get("language", "pt"),
             "duration": data.get("duration"), "text": data.get("text", ""),
             "segments": data.get("segments", []), "created_at": timestamp}
+
+
+def _audio_directory() -> Path:
+    return _database_file().parent / "audio"
+
+
+def save_audio_file(
+    session_id: str, transcription_id: str, filename: str, data: bytes, mime_type: str
+) -> dict[str, Any] | None:
+    """Guarda uma cópia gerenciada pelo SISTA Press, separada do arquivo baixado no Mac."""
+    extension = Path(filename).suffix.lower()
+    if extension not in {".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav", ".webm", ".ogg", ".flac"}:
+        extension = ".audio"
+    audio_id = str(uuid4())
+    directory = _audio_directory() / session_id
+    directory.mkdir(parents=True, exist_ok=True)
+    destination = directory / f"{audio_id}{extension}"
+    destination.write_bytes(data)
+    timestamp = now()
+    try:
+        with connect() as db:
+            exists = db.execute(
+                "SELECT 1 FROM transcriptions WHERE id=? AND session_id=?",
+                (transcription_id, session_id),
+            ).fetchone()
+            if not exists:
+                destination.unlink(missing_ok=True)
+                return None
+            db.execute(
+                """INSERT INTO audio_files
+                (id,session_id,transcription_id,filename,storage_path,mime_type,size_bytes,created_at)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (audio_id, session_id, transcription_id, Path(filename).name,
+                 str(destination), mime_type, len(data), timestamp),
+            )
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    return {
+        "id": audio_id, "session_id": session_id, "transcription_id": transcription_id,
+        "filename": Path(filename).name, "mime_type": mime_type,
+        "size_bytes": len(data), "created_at": timestamp,
+    }
+
+
+def list_audio_files(session_id: str) -> list[dict[str, Any]]:
+    with connect() as db:
+        rows = db.execute(
+            """SELECT id,session_id,transcription_id,filename,mime_type,size_bytes,created_at
+            FROM audio_files WHERE session_id=? ORDER BY created_at DESC""",
+            (session_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_audio_file(session_id: str, audio_id: str) -> bool:
+    """Remove o áudio interno e todos os dados derivados da transcrição vinculada."""
+    with connect() as db:
+        row = db.execute(
+            "SELECT storage_path,transcription_id FROM audio_files WHERE id=? AND session_id=?",
+            (audio_id, session_id),
+        ).fetchone()
+        if row is None:
+            return False
+        stored_path = Path(row["storage_path]).resolve()
+        audio_root = _audio_directory().resolve()
+        if audio_root not in stored_path.parents:
+            raise RuntimeError("Caminho de áudio inválido; exclusão cancelada.")
+        db.execute("DELETE FROM transcriptions WHERE id=?", (row["transcription_id"],))
+        _invalidate_consolidated_text(db, session_id)
+    stored_path.unlink(missing_ok=True)
+    try:
+        session_dir = stored_path.parent
+        session_dir.rmdir()
+    except OSError:
+        pass
+    return True
 
 
 def list_notes(session_id: str) -> list[dict[str, Any]] | None:
