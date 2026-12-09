@@ -654,6 +654,11 @@ def create_evidence(session_id: str, data: dict[str, Any]) -> dict[str, Any] | N
              data.get("accessed_at", ""), data.get("excerpt", ""), data.get("page_section", ""),
              data.get("relation", "Contexto"), data.get("notes", ""), timestamp, timestamp),
         )
+        if claim_id:
+            db.execute(
+                "UPDATE claims SET research_status='Pendente',researched_at='',updated_at=? WHERE id=?",
+                (timestamp, claim_id),
+            )
         row = db.execute("SELECT * FROM evidence WHERE id=?", (evidence_id,)).fetchone()
     return _evidence_row(row)
 
@@ -677,13 +682,28 @@ def update_evidence(session_id: str, evidence_id: str, data: dict[str, Any]) -> 
         )
         if cursor.rowcount == 0:
             return None
+        if claim_id:
+            db.execute(
+                "UPDATE claims SET research_status='Pendente',researched_at='',updated_at=? WHERE id=?",
+                (timestamp, claim_id),
+            )
         row = db.execute("SELECT * FROM evidence WHERE id=?", (evidence_id,)).fetchone()
     return _evidence_row(row)
 
 
 def delete_evidence(session_id: str, evidence_id: str) -> bool:
     with connect() as db:
+        row = db.execute(
+            "SELECT claim_id FROM evidence WHERE id=? AND session_id=?", (evidence_id, session_id)
+        ).fetchone()
+        if row is None:
+            return False
         cursor = db.execute(
             "DELETE FROM evidence WHERE id=? AND session_id=?", (evidence_id, session_id)
         )
+        if row["claim_id"]:
+            db.execute(
+                "UPDATE claims SET research_status='Pendente',researched_at='',updated_at=? WHERE id=?",
+                (now(), row["claim_id"]),
+            )
     return cursor.rowcount > 0
