@@ -40,9 +40,33 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(loaded["transcriptions"][0]["text"], transcript["text"])
         self.assertEqual(loaded["transcriptions"][0]["segments"][0]["start"], 0.0)
 
+    def test_notes_are_persisted_separately_from_original_text(self):
+        session = database.create_session("Sessão com notas", "SISTA IV")
+        note = database.create_note(
+            session["id"], "Voluntário de imprensa", "relato",
+            "A comissão suspendeu a discussão para consultar o regulamento.",
+        )
+        self.assertIsNotNone(note)
+        self.assertEqual(note["content"], "A comissão suspendeu a discussão para consultar o regulamento.")
+        analysis = {
+            "tipo": "relato",
+            "resumo": "O registro descreve uma pausa para consulta ao regulamento.",
+            "relevancia": "media",
+            "disclaimer": "Análise editorial automática; não confirma a veracidade do relato.",
+        }
+        saved = database.save_note_analysis(note["id"], analysis)
+        self.assertEqual(saved["content"], note["content"])
+        self.assertEqual(saved["ai_analysis"]["resumo"], analysis["resumo"])
+        self.assertEqual(saved["analysis_status"], "analyzed")
+        loaded = database.list_notes(session["id"])
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["author"], "Voluntário de imprensa")
+
     def test_missing_session_returns_none(self):
         self.assertIsNone(database.get_session("missing"))
         self.assertIsNone(database.save_transcription("missing", "x.wav", {"text": "x"}))
+        self.assertIsNone(database.list_notes("missing"))
+        self.assertIsNone(database.create_note("missing", "", "observacao", "Texto de teste"))
 
 
 if __name__ == "__main__":
