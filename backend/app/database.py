@@ -232,13 +232,24 @@ def list_audio_files(session_id: str) -> list[dict[str, Any]]:
 
 
 def delete_transcription(session_id: str, transcription_id: str) -> bool:
+    stored_path: Path | None = None
     with connect() as db:
+        audio = db.execute(
+            "SELECT storage_path FROM audio_files WHERE transcription_id=? AND session_id=?",
+            (transcription_id, session_id),
+        ).fetchone()
+        if audio is not None:
+            stored_path = Path(audio["storage_path"]).resolve()
+            if _audio_directory().resolve() not in stored_path.parents:
+                raise RuntimeError("Caminho de áudio inválido; exclusão cancelada.")
         cursor = db.execute(
             "DELETE FROM transcriptions WHERE id=? AND session_id=?",
             (transcription_id, session_id),
         )
         if cursor.rowcount:
             _invalidate_consolidated_text(db, session_id)
+    if cursor.rowcount and stored_path is not None:
+        stored_path.unlink(missing_ok=True)
     return cursor.rowcount > 0
 
 
