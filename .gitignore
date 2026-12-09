@@ -16,3 +16,4 @@ storage/
 *.sqlite3
 *.db
 *.tsbuildinfo
+frontend/package-lock.json
