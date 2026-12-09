@@ -27,8 +27,8 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "transcript", label: "Transcrição literal", icon: AudioLines },
   { id: "analysis", label: "Análise da IA", icon: MessageSquareText },
   { id: "consolidated", label: "Texto consolidado", icon: FileText },
-  { id: "factcheck", label: "Checagem de fatos", icon: ShieldCheck },
-  { id: "sources", label: "Fontes", icon: BookOpen },
+  { id: "factcheck", label: "Investigação de afirmações", icon: ShieldCheck },
+  { id: "sources", label: "Biblioteca de evidências", icon: BookOpen },
   { id: "report", label: "Informações do relatório", icon: FileText },
   { id: "notes", label: "Anotações e observações", icon: StickyNote },
 ];
