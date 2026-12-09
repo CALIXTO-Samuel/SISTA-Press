@@ -4,7 +4,7 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.2.0
+## Estado atual — versão 0.3.0
 
 **Implementado:**
 - Interface React + TypeScript.
@@ -14,13 +14,17 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - Criação e seleção de sessões.
 - Persistência de sessões, relatórios e transcrições no SQLite.
 - Recuperação dos registros ao reiniciar a aplicação.
+- Área de anotações por sessão, com autoria, categoria e texto original preservado.
+- Análise editorial das anotações pela Groq, armazenada separadamente do texto original.
 
-**Implementado nesta etapa:** gravação pelo microfone no navegador, com autorização confirmada na interface. Ao parar, o arquivo é baixado no computador e fica selecionado para transcrição manual pela Groq.\n\n**Ainda não implementado:** gravação enviada automaticamente ao armazenamento do aplicativo, transcrição progressiva durante a fala, análise da IA, pesquisa automatizada de fontes, checagem de fatos e exportação de relatório final em PDF.
+**Implementado nesta etapa:** gravação pelo microfone no navegador, com autorização confirmada na interface. Ao parar, o arquivo é baixado no computador e fica selecionado para transcrição manual pela Groq.
+
+**Ainda não implementado:** armazenamento automático do áudio original no banco, transcrição progressiva durante a fala, análise de transcrições, pesquisa automatizada de fontes, checagem de fatos e exportação de relatório final em PDF.
 
 ## Princípios editoriais e técnicos
 
 - Preservar a transcrição literal e o áudio original.
-- Manter a análise da IA separada da fala original.
+- Manter a análise da IA separada da fala original e das anotações recebidas.
 - Vincular análises a trechos e timestamps.
 - Exibir fontes, evidências favoráveis e contrárias e limitações.
 - Nunca classificar ausência de evidência como falsidade.
@@ -33,7 +37,7 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - **Frontend:** React + TypeScript + Vite.
 - **Backend:** Python + FastAPI.
 - **Banco local:** SQLite em `storage/sista_press.db` na raiz do repositório.
-- **IA:** Groq API, configurada por variáveis de ambiente.
+- **IA:** Groq API, configurada por variáveis de ambiente; análise editorial das anotações sem checagem externa automática.
 - **Transcrição atual:** envio de arquivo à API Groq; não é streaming de áudio ao vivo.
 
 ## Desenvolvimento local
