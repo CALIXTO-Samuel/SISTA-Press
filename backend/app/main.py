@@ -326,10 +326,10 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/sessions/{session_id}/investigate")
-def session_investigate(session_id: str) -> dict[str, Any]:
+def session_investigate(session_id: str, force: bool = False) -> dict[str, Any]:
     """Analisa materiais novos, extrai afirmações e pesquisa fontes externas."""
     try:
-        return investigate_session(session_id)
+        return investigate_session(session_id, force=force)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:
