@@ -57,6 +57,19 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_transcriptions_session
             ON transcriptions(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS notes (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            author TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'observacao',
+            content TEXT NOT NULL,
+            ai_analysis_json TEXT NOT NULL DEFAULT '{}',
+            analysis_status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_notes_session
+            ON notes(session_id, created_at);
         """)
 
 
@@ -132,3 +145,51 @@ def save_transcription(session_id: str, filename: str, data: dict[str, Any]) -> 
             "model": data.get("model", ""), "language": data.get("language", "pt"),
             "duration": data.get("duration"), "text": data.get("text", ""),
             "segments": data.get("segments", []), "created_at": timestamp}
+
+
+def list_notes(session_id: str) -> list[dict[str, Any]] | None:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        rows = db.execute(
+            "SELECT * FROM notes WHERE session_id=? ORDER BY created_at DESC",
+            (session_id,),
+        ).fetchall()
+    return [_note_row(row) for row in rows]
+
+
+def _note_row(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    item["ai_analysis"] = json.loads(item.pop("ai_analysis_json") or "{}")
+    return item
+
+
+def create_note(session_id: str, author: str, category: str, content: str) -> dict[str, Any] | None:
+    note_id, timestamp = str(uuid4()), now()
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        db.execute(
+            """INSERT INTO notes
+            (id,session_id,author,category,content,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (note_id, session_id, author, category, content, timestamp, timestamp),
+        )
+        row = db.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
+    return _note_row(row)
+
+
+def save_note_analysis(note_id: str, analysis: dict[str, Any]) -> dict[str, Any] | None:
+    timestamp = now()
+    with connect() as db:
+        cursor = db.execute(
+            """UPDATE notes SET ai_analysis_json=?, analysis_status='analyzed',
+            updated_at=? WHERE id=?""",
+            (json.dumps(analysis, ensure_ascii=False), timestamp, note_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = db.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
+    return _note_row(row)
