@@ -160,6 +160,13 @@ async def transcription_file(
     return result
 
 
+@app.delete("/api/sessions/{session_id}/transcriptions/{transcription_id}")
+def transcription_delete(session_id: str, transcription_id: str) -> dict[str, bool]:
+    if not database.delete_transcription(session_id, transcription_id):
+        raise HTTPException(status_code=404, detail="Transcrição não encontrada nesta sessão.")
+    return {"deleted": True}
+
+
 @app.delete("/api/sessions/{session_id}/audio/{audio_id}")
 def audio_delete(session_id: str, audio_id: str) -> dict[str, bool]:
     if not database.delete_audio_file(session_id, audio_id):
