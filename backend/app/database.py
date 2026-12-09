@@ -246,3 +246,36 @@ def save_transcription_analysis(transcription_id: str, analysis: dict[str, Any])
             (analysis_id, transcription_id, json.dumps(analysis, ensure_ascii=False), timestamp, timestamp),
         )
     return get_transcription_analysis(transcription_id)
+
+
+def save_consolidated_text(session_id: str, content: str) -> bool:
+    with connect() as db:
+        row = db.execute("SELECT report_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if row is None:
+            return False
+        report = json.loads(row["report_json"] or "{}")
+        report["consolidated_text"] = content
+        report["consolidated_updated_at"] = now()
+        db.execute(
+            "UPDATE sessions SET report_json=?, updated_at=? WHERE id=?",
+            (json.dumps(report, ensure_ascii=False), now(), session_id),
+        )
+    return True
+
+
+def delete_session_ai_analyses(session_id: str) -> bool:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return False
+        db.execute(
+            """DELETE FROM transcription_analyses
+            WHERE transcription_id IN (SELECT id FROM transcriptions WHERE session_id=?)""",
+            (session_id,),
+        )
+        db.execute(
+            """UPDATE notes SET ai_analysis_json='{}', analysis_status='pending', updated_at=?
+            WHERE session_id=?""",
+            (now(), session_id),
+        )
+    return True
