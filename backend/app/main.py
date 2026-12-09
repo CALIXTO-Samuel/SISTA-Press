@@ -60,6 +60,32 @@ class NoteUpdate(BaseModel):
     content: str = Field(min_length=3, max_length=10000)
 
 
+class ClaimPayload(BaseModel):
+    transcription_id: str | None = None
+    segment_index: int | None = Field(default=None, ge=0)
+    exact_quote: str = Field(default="", max_length=5000)
+    normalized_claim: str = Field(min_length=3, max_length=5000)
+    speaker: str = Field(default="", max_length=240)
+    status: Literal["Confirmada", "Contradita", "Divergente", "Não verificada", "Opinião"] = "Não verificada"
+    confidence: Literal["", "Baixa", "Média", "Alta"] = ""
+    rationale: str = Field(default="", max_length=5000)
+    editorial_notes: str = Field(default="", max_length=5000)
+
+
+class EvidencePayload(BaseModel):
+    claim_id: str | None = None
+    title: str = Field(min_length=2, max_length=500)
+    institution: str = Field(default="", max_length=300)
+    author: str = Field(default="", max_length=240)
+    url: str = Field(default="", max_length=2000)
+    publication_date: str = Field(default="", max_length=80)
+    accessed_at: str = Field(default="", max_length=80)
+    excerpt: str = Field(default="", max_length=10000)
+    page_section: str = Field(default="", max_length=500)
+    relation: Literal["A favor", "Contrária", "Contexto", "Neutra"] = "Contexto"
+    notes: str = Field(default="", max_length=5000)
+
+
 @app.on_event("startup")
 def startup() -> None:
     database.initialize()
@@ -295,3 +321,78 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
     if saved is None:
         raise HTTPException(status_code=404, detail="Anotação não encontrada.")
     return saved
+
+
+
+@app.get("/api/sessions/{session_id}/claims")
+def claims_list(session_id: str) -> list[dict[str, Any]]:
+    result = database.list_claims(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/claims")
+def claims_create(session_id: str, payload: ClaimPayload) -> dict[str, Any]:
+    try:
+        result = database.create_claim(session_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.put("/api/sessions/{session_id}/claims/{claim_id}")
+def claims_update(session_id: str, claim_id: str, payload: ClaimPayload) -> dict[str, Any]:
+    try:
+        result = database.update_claim(session_id, claim_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Afirmação não encontrada nesta sessão.")
+    return result
+
+
+@app.delete("/api/sessions/{session_id}/claims/{claim_id}")
+def claims_delete(session_id: str, claim_id: str) -> dict[str, bool]:
+    if not database.delete_claim(session_id, claim_id):
+        raise HTTPException(status_code=404, detail="Afirmação não encontrada nesta sessão.")
+    return {"deleted": True}
+
+
+@app.get("/api/sessions/{session_id}/evidence")
+def evidence_list(session_id: str) -> list[dict[str, Any]]:
+    result = database.list_evidence(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/evidence")
+def evidence_create(session_id: str, payload: EvidencePayload) -> dict[str, Any]:
+    try:
+        result = database.create_evidence(session_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.put("/api/sessions/{session_id}/evidence/{evidence_id}")
+def evidence_update(session_id: str, evidence_id: str, payload: EvidencePayload) -> dict[str, Any]:
+    try:
+        result = database.update_evidence(session_id, evidence_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Evidência não encontrada nesta sessão.")
+    return result
+
+
+@app.delete("/api/sessions/{session_id}/evidence/{evidence_id}")
+def evidence_delete(session_id: str, evidence_id: str) -> dict[str, bool]:
+    if not database.delete_evidence(session_id, evidence_id):
+        raise HTTPException(status_code=404, detail="Evidência não encontrada nesta sessão.")
+    return {"deleted": True}
