@@ -314,13 +314,30 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
     relations = result.get("relacoes", [])
     if not isinstance(relations, list):
         relations = []
-    # Conservative guard: require page content from at least two independent domains.
-    verified_domains = {
-        urlparse(item.get("url", "")).netloc.lower().removeprefix("www.")
-        for item in sources
-        if item.get("page_fetched") and item.get("url")
+    # Conservative guard: require page content and two independent domains
+    # supporting the exact label, not merely two search-result snippets.
+    relations_by_index = {
+        item.get("indice"): item.get("relacao")
+        for item in relations
+        if isinstance(item, dict) and isinstance(item.get("indice"), int)
     }
-    if status in {"Confirmada", "Contradita", "Divergente"} and len(verified_domains) < 2:
+    def domains_for(relation: str) -> set[str]:
+        return {
+            urlparse(source.get("url", "")).netloc.lower().removeprefix("www.")
+            for index, source in enumerate(sources)
+            if source.get("page_fetched")
+            and source.get("url")
+            and relations_by_index.get(index) == relation
+        }
+    supporting_domains = domains_for("A favor")
+    opposing_domains = domains_for("Contrária")
+    if status == "Confirmada" and len(supporting_domains) < 2:
+        status = "Não verificada"
+        confidence = "Baixa"
+    elif status == "Contradita" and len(opposing_domains) < 2:
+        status = "Não verificada"
+        confidence = "Baixa"
+    elif status == "Divergente" and not (supporting_domains and opposing_domains):
         status = "Não verificada"
         confidence = "Baixa"
     return {
