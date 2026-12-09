@@ -199,7 +199,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão 0.4.0 · SQLite local</div>
+          <div className="version">Versão 0.5.0 · SQLite local</div>
         </div>
       </aside>
       <main className="main-area">
@@ -212,7 +212,7 @@ function App() {
             <div className="notice"><ShieldCheck size={19}/><div><strong>Integridade jornalística</strong><p>A transcrição literal é preservada separadamente da análise. As sessões e os relatórios ficam no banco SQLite do computador.</p></div></div>
             <div className="section-heading"><h3>Sessão atual</h3><span>{sessions.length} registro(s)</span></div>
             {currentSession && <button className="current-session-card" onClick={()=>setTab("sessions")}><div><strong>{currentSession.title}</strong><span>{currentSession.event || "Evento não informado"}</span></div><span>{currentSession.transcriptions?.length ?? currentSession.transcription_count ?? 0} transcrição(ões)</span></button>}
-            <div className="section-heading"><h3>Áreas de trabalho</h3><span>8 módulos</span></div>
+            <div className="section-heading"><h3>Áreas de trabalho</h3><span>9 módulos</span></div>
             <div className="module-grid">{navigation.slice(1).map(({id,label,icon:Icon},index)=><button className="module-card" key={id} onClick={()=>setTab(id)}><div className="module-icon"><Icon size={19}/></div><strong>{label}</strong><span>{["Organize coberturas e sessões","Grave ou importe áudio","Consulte falas preservadas no banco","Identifique argumentos e temas","Copie o texto editorial integrado","Pesquise e classifique afirmações","Consulte documentos e referências","Prepare os dados do relatório","Registre informações de voluntários e observações"][index]}</span></button>)}</div>
             <div className="section-heading"><h3>Estado das integrações</h3></div>
             <div className="integration-grid"><div className="integration-card"><div className="integration-title"><Activity size={18}/><strong>Servidor local</strong></div><span className="state good">Conectado</span><p>API e banco SQLite ativos.</p></div><div className="integration-card"><div className="integration-title"><Search size={18}/><strong>Groq API</strong></div><span className={groqConfigured?"state good":"state pending"}>{groqConfigured?"Chave detectada":"Aguardando configuração"}</span><p>Transcrição de arquivos disponível.</p></div></div>
