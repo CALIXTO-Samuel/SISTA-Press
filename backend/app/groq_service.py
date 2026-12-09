@@ -155,10 +155,15 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
                     "Não faça pesquisa externa nem declare alegações confirmadas. "
                     "Retorne somente JSON válido com: resumo (até 5 frases), temas (lista), "
                     "argumentos (lista de objetos com argumento, segmento_indices, observacao), "
-                    "perguntas_respostas (lista de objetos com pergunta, resposta, segmento_indices), "
-                    "alegacoes (lista de objetos com segmento_indice, citacao_exata, alegacao_normalizada, "
-                    "verificavel, motivo), contradicoes_internas (lista de objetos com descricao, segmentos_indices), "
+                    "perguntas_respostas (lista de objetos com pergunta, resposta, segmentos_indices), "
+                    "alegacoes (lista de afirmações factuais atômicas que possam ser verificadas, incluindo "
+                    "premissas factuais relevantes usadas nos argumentos; cada objeto contém segmento_indice, "
+                    "citacao_exata, alegacao_normalizada, verificavel, motivo), "
+                    "contradicoes_internas (lista de objetos com descricao, segmentos_indices), "
                     "pontos_editoriais (lista), limitacoes (lista). "
+                    "Não trate um argumento inteiro como fato: identifique sua estrutura e extraia separadamente "
+                    "as premissas factuais verificáveis para pesquisa externa. Não omita uma afirmação factual "
+                    "apenas porque ela aparece dentro de um argumento. Separe opiniões e juízos de valor. "
                     "Em citacao_exata, copie literalmente um trecho de um segmento fornecido; se não houver "
                     "trecho literal suficiente, deixe a string vazia. Não invente índices."
                 ),
@@ -182,13 +187,55 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
     def list_field(name: str, limit: int = 30) -> list:
         value = result.get(name, [])
         return value[:limit] if isinstance(value, list) else []
+    def valid_indices(values):
+        if not isinstance(values, list):
+            return []
+        return [
+            index for index in values[:30]
+            if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(segments)
+        ]
+
+    arguments = []
+    for item in list_field("argumentos"):
+        if not isinstance(item, dict):
+            continue
+        argument = str(item.get("argumento") or "").strip()
+        if not argument:
+            continue
+        arguments.append({
+            "argumento": argument[:3000],
+            "segmento_indices": valid_indices(item.get("segmento_indices")),
+            "observacao": str(item.get("observacao") or "")[:1000],
+        })
+
+    allegations = []
+    for item in list_field("alegacoes", 40):
+        if not isinstance(item, dict):
+            continue
+        normalized_claim = str(item.get("alegacao_normalizada") or "").strip()
+        if len(normalized_claim) < 8:
+            continue
+        segment_index = item.get("segmento_indice")
+        if not isinstance(segment_index, int) or isinstance(segment_index, bool) or not 0 <= segment_index < len(segments):
+            segment_index = None
+        exact_quote = str(item.get("citacao_exata") or "").strip()
+        if exact_quote and not any(exact_quote in str(segment.get("text") or "") for segment in segments):
+            exact_quote = ""
+        allegations.append({
+            "segmento_indice": segment_index,
+            "citacao_exata": exact_quote[:5000],
+            "alegacao_normalizada": normalized_claim[:5000],
+            "verificavel": item.get("verificavel") is not False,
+            "motivo": str(item.get("motivo") or "")[:1000],
+        })
+
     normalized = {
         "resumo": str(result.get("resumo", ""))[:4000],
         "temas": [str(x)[:300] for x in list_field("temas")],
-        "argumentos": list_field("argumentos"),
-        "perguntas_respostas": list_field("perguntas_respostas"),
-        "alegacoes": list_field("alegacoes"),
-        "contradicoes_internas": list_field("contradicoes_internas"),
+        "argumentos": arguments,
+        "perguntas_respostas": [item for item in list_field("perguntas_respostas") if isinstance(item, dict)],
+        "alegacoes": allegations,
+        "contradicoes_internas": [item for item in list_field("contradicoes_internas") if isinstance(item, dict)],
         "pontos_editoriais": [str(x)[:500] for x in list_field("pontos_editoriais")],
         "limitacoes": [str(x)[:500] for x in list_field("limitacoes")],
         "model": model,
