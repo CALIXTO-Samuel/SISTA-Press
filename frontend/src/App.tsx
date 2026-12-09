@@ -11,7 +11,7 @@ type Transcript = { id: string; filename: string; text: string; model: string; l
 type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
 type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
 type Session = { id: string; title: string; event: string; created_at: string; updated_at: string; transcription_count?: number; report?: Report; transcriptions?: Transcript[]; audio_files?: AudioFile[] };
-type Claim = { id: string; session_id: string; transcription_id: string | null; segment_index: number | null; exact_quote: string; normalized_claim: string; speaker: string; status: string; confidence: string; rationale: string; editorial_notes: string; created_at: string; updated_at: string };
+type Claim = { id: string; session_id: string; transcription_id: string | null; source_note_id?: string | null; segment_index: number | null; exact_quote: string; normalized_claim: string; speaker: string; status: string; confidence: string; rationale: string; editorial_notes: string; research_status?: string; research_query?: string; researched_at?: string; created_at: string; updated_at: string };
 type Evidence = { id: string; session_id: string; claim_id: string | null; title: string; institution: string; author: string; url: string; publication_date: string; accessed_at: string; excerpt: string; page_section: string; relation: string; notes: string; created_at: string; updated_at: string };
 
 const API = "http://127.0.0.1:8000";
@@ -230,6 +230,14 @@ function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Falha na transcrição.");
       setTranscription(data);
+      setTranscriptionError("Transcrição salva. A IA está identificando afirmações e pesquisando fontes automaticamente…");
+      const investigationResponse = await fetch(`${API}/api/sessions/${currentSession.id}/investigate`, { method: "POST" });
+      if (!investigationResponse.ok) {
+        const investigationError = await investigationResponse.json();
+        throw new Error("Transcrição salva, mas a investigação automática falhou: " + (investigationError.detail || "verifique a conexão e a configuração."));
+      }
+      const investigationResult = await investigationResponse.json();
+      setTranscriptionError("Transcrição salva. Investigação concluída: " + investigationResult.new_claims + " nova(s) afirmação(ões), " + investigationResult.researched_claims + " investigada(s).");
       await loadSession(currentSession.id);
       await refreshSessions();
     } catch (error) {
@@ -311,7 +319,7 @@ function App() {
             </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div>
           </section>}
           {tab==="analysis"&&<section className="content narrow"><div className="welcome-row"><div><h2>Análise da IA</h2><p>Análises editoriais vinculadas às transcrições e aos trechos originais. O texto literal nunca é substituído.</p></div>{currentSession&&<button className="danger-button" onClick={async()=>{if(!window.confirm("Apagar todas as análises de IA desta sessão? Transcrições e anotações originais serão preservadas."))return;const r=await fetch(API+"/api/sessions/"+currentSession.id+"/ai-analyses",{method:"DELETE"});if(r.ok){await loadSession(currentSession.id);window.alert("Análises apagadas. Os registros originais foram preservados.");}else window.alert("Não foi possível apagar as análises.");}}>Apagar análises</button>}</div>{currentSession?<TranscriptionAnalysisPanel sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para analisar as transcrições."/>}</section>}
-          {["factcheck","sources"].includes(tab)&&<section className="content"><div className="welcome-row"><div><h2>{activeLabel}</h2><p>{tab==="factcheck"?"Registre afirmações, acompanhe a apuração e mantenha a classificação editorial sob revisão humana.":"Guarde fontes, trechos e documentos e relacione cada evidência à afirmação correspondente."}</p></div></div>{currentSession?<InvestigationPanel key={currentSession.id} sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} mode={tab as "factcheck"|"sources"}/>:<Empty text="Selecione uma sessão para investigar afirmações e organizar evidências."/>}</section>}
+          {["factcheck","sources"].includes(tab)&&<section className="content"><div className="welcome-row"><div><h2>{activeLabel}</h2><p>{tab==="factcheck"?"Registre afirmações, acompanhe a apuração e mantenha a classificação editorial sob revisão humana.":"Guarde fontes, trechos e documentos e relacione cada evidência à afirmação correspondente."}</p></div></div>{currentSession?<InvestigationPanel key={currentSession.id} sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} mode={tab as "factcheck"|"sources"} groqConfigured={groqConfigured}/>:<Empty text="Selecione uma sessão para investigar afirmações e organizar evidências."/>}</section>}
         </>}
       </main>
     </div>
@@ -388,6 +396,7 @@ function NotesPanel({sessionId,groqConfigured,onChanged}:{sessionId:string;groqC
       if(!response.ok)throw new Error(data.detail||"Não foi possível salvar a anotação.");
       setContent("");
       await loadNotes();
+      if(groqConfigured){const investigation=await fetch(`${API}/api/sessions/${sessionId}/investigate`,{method:"POST"});if(!investigation.ok){const detail=await investigation.json();throw new Error(detail.detail||"A anotação foi salva, mas a investigação automática falhou.");}await onChanged();}
     } catch(err) {setError(err instanceof Error?err.message:"Erro ao salvar.");}
     finally {setSaving(false);}
   }
@@ -412,6 +421,7 @@ function NotesPanel({sessionId,groqConfigured,onChanged}:{sessionId:string;groqC
       if(!response.ok)throw new Error(data.detail||"Não foi possível atualizar a anotação.");
       setNotes(current=>current.map(note=>note.id===noteId?data:note));
       cancelEdit();
+      if(groqConfigured){const investigation=await fetch(`${API}/api/sessions/${sessionId}/investigate`,{method:"POST"});if(!investigation.ok){const detail=await investigation.json();throw new Error(detail.detail||"A anotação foi atualizada, mas a investigação automática falhou.");}}
       await onChanged();
     } catch(err) {setError(err instanceof Error?err.message:"Erro ao atualizar a anotação.");}
     finally {setNoteActionBusy("");}
@@ -614,11 +624,12 @@ function MarkdownContent({source}:{source:string}) {
 }
 
 
-function InvestigationPanel({sessionId,transcriptions,mode}:{sessionId:string;transcriptions:Transcript[];mode:"factcheck"|"sources"}) {
+function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sessionId:string;transcriptions:Transcript[];mode:"factcheck"|"sources";groqConfigured:boolean}) {
   const [claims,setClaims]=useState<Claim[]>([]);
   const [evidence,setEvidence]=useState<Evidence[]>([]);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
+  const [investigating,setInvestigating]=useState(false);
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
   const [editingClaim,setEditingClaim]=useState("");
@@ -633,14 +644,33 @@ function InvestigationPanel({sessionId,transcriptions,mode}:{sessionId:string;tr
     const [cd,ed]=await Promise.all([cr.json(),er.json()]);
     setClaims(cd);setEvidence(ed);
   }
-  useEffect(()=>{let active=true;setLoading(true);load().catch(e=>{if(active)setError(e.message||"Erro ao carregar.");}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[sessionId]);
+  async function runInvestigation(silent=false){
+    if(!groqConfigured||investigating)return;
+    setInvestigating(true);setError("");
+    try{
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/investigate",{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"A investigação automática não foi concluída.");
+      await load();
+      if(!silent)setMessage("Investigação concluída: "+data.new_claims+" nova(s) afirmação(ões), "+data.researched_claims+" pesquisada(s), "+data.claims_without_results+" sem resultados e "+data.research_failures+" falha(s) de pesquisa.");
+    }catch(e){if(!silent)setError(e instanceof Error?e.message:"Erro na investigação automática.");}
+    finally{setInvestigating(false);}
+  }
+  useEffect(()=>{
+    let active=true;
+    setLoading(true);setError("");
+    load().then(()=>{if(active&&groqConfigured)void runInvestigation(true);})
+      .catch(e=>{if(active)setError(e.message||"Erro ao carregar.");})
+      .finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[sessionId,groqConfigured]);
   function editClaim(c:Claim){setEditingClaim(c.id);setClaimForm({transcription_id:c.transcription_id||"",segment_index:c.segment_index===null?"":String(c.segment_index),exact_quote:c.exact_quote,normalized_claim:c.normalized_claim,speaker:c.speaker,status:c.status,confidence:c.confidence,rationale:c.rationale,editorial_notes:c.editorial_notes});}
   function editEvidence(e:Evidence){setEditingEvidence(e.id);setEvidenceForm({claim_id:e.claim_id||"",title:e.title,institution:e.institution,author:e.author,url:e.url,publication_date:e.publication_date,excerpt:e.excerpt,page_section:e.page_section,relation:e.relation,notes:e.notes});}
   async function saveClaim(){
     if(claimForm.normalized_claim.trim().length<3){setError("Escreva a afirmação que será investigada.");return;}
     setBusy(true);setError("");setMessage("");
     const payload={...claimForm,transcription_id:claimForm.transcription_id||null,segment_index:claimForm.segment_index.trim()?Number(claimForm.segment_index):null};
-    try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims"+(editingClaim?"/"+editingClaim:""),{method:editingClaim?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Não foi possível salvar.");await load();setClaimForm(claimDefaults);setEditingClaim("");setMessage("Afirmação salva.");}
+    try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims"+(editingClaim?"/"+editingClaim:""),{method:editingClaim?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Não foi possível salvar.");await load();setClaimForm(claimDefaults);setEditingClaim("");setMessage("Afirmação salva. A investigação automática será atualizada.");if(groqConfigured)void runInvestigation(true);}
     catch(e){setError(e instanceof Error?e.message:"Erro ao salvar.");}finally{setBusy(false);}
   }
   async function removeClaim(id:string){if(!window.confirm("Excluir esta afirmação? As fontes relacionadas serão mantidas na biblioteca, sem vínculo com ela."))return;setBusy(true);try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims/"+id,{method:"DELETE"});if(!r.ok)throw new Error("Não foi possível excluir a afirmação.");await load();}catch(e){setError(e instanceof Error?e.message:"Erro ao excluir.");}finally{setBusy(false);}}
@@ -652,7 +682,7 @@ function InvestigationPanel({sessionId,transcriptions,mode}:{sessionId:string;tr
         const r=await fetch(API+"/api/sessions/"+sessionId+"/claims",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({transcription_id:t.id,segment_index:typeof a.segmento_indice==="number"?a.segmento_indice:null,exact_quote:a.citacao_exata||"",normalized_claim:normalized,speaker:"",status:"Não verificada",confidence:"",rationale:a.motivo||"Sugerida pela análise automática; ainda precisa de apuração.",editorial_notes:"Importada da análise da IA. A sugestão não constitui confirmação."})});
         if(!r.ok){const d=await r.json();throw new Error(d.detail||"Falha ao importar uma alegação.");}added++;existing.add(key);
       }}
-      await load();setMessage(added?added+" afirmação(ões) importada(s) como não verificadas.":"Não há novas alegações para importar.");
+      await load();setMessage(added?added+" afirmação(ões) importada(s) como não verificadas.":"Não há novas alegações para importar.");if(added&&groqConfigured)void runInvestigation(true);
     }catch(e){setError(e instanceof Error?e.message:"Erro ao importar.");}finally{setBusy(false);}
   }
   async function saveEvidence(){
@@ -667,6 +697,7 @@ function InvestigationPanel({sessionId,transcriptions,mode}:{sessionId:string;tr
   if(loading)return <Empty text="Carregando investigação e biblioteca…"/>;
   const statusClass=(status:string)=>status==="Confirmada"?"confirmed":status==="Contradita"?"contradicted":status==="Divergente"?"divergent":status==="Opinião"?"opinion":"unverified";
   return <div className="investigation-layout">
+    <div className="form-footer"><span>{investigating?"IA analisando materiais e pesquisando fontes externas…":groqConfigured?"Investigação automática ativada para transcrições e anotações desta sessão.":"Configure GROQ_API_KEY para ativar a investigação automática."}</span><button className="secondary-button" disabled={!groqConfigured||investigating||busy} onClick={()=>void runInvestigation(false)}>{investigating?"Investigando…":"Investigar agora"}</button></div>
     {mode==="factcheck"?<>
       <div className="form-section">
         <div className="form-section-title"><ShieldCheck size={18}/><div><h3>{editingClaim?"Editar afirmação":"Nova afirmação para investigação"}</h3><p>Separe a citação literal da formulação normalizada. A classificação exige evidências e revisão humana.</p></div></div>
@@ -687,6 +718,8 @@ function InvestigationPanel({sessionId,transcriptions,mode}:{sessionId:string;tr
       <div className="section-heading"><h3>Afirmações registradas</h3><span>{claims.length} item(ns)</span></div>
       {claims.length===0?<Empty text="Nenhuma afirmação registrada nesta sessão."/>:<div className="transcript-history">{claims.map(c=><article className="form-section claim-card" key={c.id}>
         <div className="claim-card-head"><span className={"claim-status "+statusClass(c.status)}>{c.status}</span><span>{c.confidence?"Confiança: "+c.confidence:"Confiança não definida"}</span></div>
+        <div className="claim-meta"><span>Pesquisa: {c.research_status||"Pendente"}</span>{c.researched_at&&<span>Atualizada em {new Date(c.researched_at).toLocaleString("pt-BR")}</span>}</div>
+        {c.research_query&&<p className="claim-detail">Consulta: {c.research_query}</p>}
         <h3>{c.normalized_claim}</h3>
         {c.exact_quote&&<blockquote className="claim-quote">“{c.exact_quote}”</blockquote>}
         <div className="claim-meta">{c.speaker&&<span>{c.speaker}</span>}{c.transcription_id&&<span>{transcriptions.find(t=>t.id===c.transcription_id)?.filename||"Transcrição vinculada"}</span>}{typeof c.segment_index==="number"&&<span>Segmento {c.segment_index}</span>}</div>
@@ -709,7 +742,7 @@ function InvestigationPanel({sessionId,transcriptions,mode}:{sessionId:string;tr
           <Field label="Trecho relevante" value={evidenceForm.excerpt} onChange={v=>setEvidenceForm({...evidenceForm,excerpt:v})} multiline wide/>
           <Field label="Notas de leitura / limitações" value={evidenceForm.notes} onChange={v=>setEvidenceForm({...evidenceForm,notes:v})} multiline wide/>
         </div>
-        <div className="form-footer"><span>A biblioteca registra fontes inseridas manualmente; não faz busca automática na internet.</span><div className="button-row"><button className="secondary-button" onClick={()=>{setEvidenceForm(evidenceDefaults);setEditingEvidence("");}}>Limpar</button><button className="secondary-button" disabled={busy||evidenceForm.title.trim().length<2} onClick={saveEvidence}>{busy?"Salvando…":editingEvidence?"Atualizar fonte":"Salvar fonte"}</button></div></div>
+        <div className="form-footer"><span>A biblioteca reúne fontes adicionadas manualmente e resultados da investigação automática. Confira sempre a página original.</span><div className="button-row"><button className="secondary-button" onClick={()=>{setEvidenceForm(evidenceDefaults);setEditingEvidence("");}}>Limpar</button><button className="secondary-button" disabled={busy||evidenceForm.title.trim().length<2} onClick={saveEvidence}>{busy?"Salvando…":editingEvidence?"Atualizar fonte":"Salvar fonte"}</button></div></div>
       </div>
       <div className="section-heading"><h3>Biblioteca desta sessão</h3><span>{evidence.length} fonte(s)</span></div>
       {evidence.length===0?<Empty text="Nenhuma fonte foi adicionada a esta sessão."/>:<div className="transcript-history">{evidence.map(e=><article className="form-section evidence-card" key={e.id}>
