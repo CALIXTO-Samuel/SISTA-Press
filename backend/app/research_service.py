@@ -37,7 +37,7 @@ def _json_response(response: Any) -> dict[str, Any]:
     return value
 
 
-def _extract_note_claims(content: str, category: str) -> list[dict[str, Any]]:
+def _extract_note_claims_from_text(content: str, category: str) -> list[dict[str, Any]]:
     client, model = _groq_client()
     response = client.chat.completions.create(
         model=model,
