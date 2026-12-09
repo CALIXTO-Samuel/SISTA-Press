@@ -322,7 +322,7 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
     return "researched"
 
 
-def investigate_session(session_id: str) -> dict[str, Any]:
+def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
     """Analisa material novo, cria afirmações e pesquisa automaticamente as afirmações pendentes."""
     session = database.get_session(session_id)
     if session is None:
@@ -353,7 +353,7 @@ def investigate_session(session_id: str) -> dict[str, Any]:
     researched = failed = empty = opinions = 0
     claims = database.list_claims(session_id) or []
     for claim in claims:
-        if claim.get("research_status") in {"Concluída", "Sem resultados", "Não aplicável"}:
+        if not force and claim.get("research_status") in {"Concluída", "Sem resultados", "Não aplicável"}:
             continue
         outcome = _investigate_claim(session_id, claim)
         if outcome == "researched":
