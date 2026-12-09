@@ -113,6 +113,17 @@ class DatabaseTests(unittest.TestCase):
             session_id, "gravacao.wav", {"text": "Fala associada ao áudio."}
         )
         database.save_transcription_analysis(transcript["id"], {"resumo": "Análise vinculada."})
+        claim = database.create_claim(session_id, {
+            "transcription_id": transcript["id"],
+            "exact_quote": "Fala associada ao áudio.",
+            "normalized_claim": "Fala associada ao áudio.",
+        })
+        evidence = database.create_evidence(session_id, {
+            "claim_id": claim["id"],
+            "title": "Fonte vinculada ao áudio",
+            "url": "https://example.org/audio-source",
+            "excerpt": "Trecho da fonte.",
+        })
         database.save_consolidated_text(session_id, "Texto que inclui o áudio.")
         audio = database.save_audio_file(
             session_id, transcript["id"], "gravacao.wav", b"fake-audio-bytes", "audio/wav"
@@ -122,6 +133,8 @@ class DatabaseTests(unittest.TestCase):
         loaded = database.get_session(session_id)
         self.assertEqual(loaded["transcriptions"], [])
         self.assertEqual(loaded["audio_files"], [])
+        self.assertEqual(database.list_claims(session_id), [])
+        self.assertEqual(database.list_evidence(session_id), [])
         self.assertNotIn("consolidated_text", loaded["report"])
         self.assertFalse(database.delete_audio_file(session_id, audio["id"]))
 
