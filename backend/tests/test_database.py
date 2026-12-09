@@ -43,7 +43,7 @@ class DatabaseTests(unittest.TestCase):
     def test_notes_are_persisted_separately_from_original_text(self):
         session = database.create_session("Sessão com notas", "SISTA IV")
         note = database.create_note(
-            session["id"], "Voluntário de imprensa", "relato",
+            session["id"], "relato",
             "A comissão suspendeu a discussão para consultar o regulamento.",
         )
         self.assertIsNotNone(note)
@@ -60,13 +60,12 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(saved["analysis_status"], "analyzed")
         loaded = database.list_notes(session["id"])
         self.assertEqual(len(loaded), 1)
-        self.assertEqual(loaded[0]["author"], "Voluntário de imprensa")
 
     def test_missing_session_returns_none(self):
         self.assertIsNone(database.get_session("missing"))
         self.assertIsNone(database.save_transcription("missing", "x.wav", {"text": "x"}))
         self.assertIsNone(database.list_notes("missing"))
-        self.assertIsNone(database.create_note("missing", "", "observacao", "Texto de teste"))
+        self.assertIsNone(database.create_note("missing", "observacao", "Texto de teste"))
 
 
 if __name__ == "__main__":
