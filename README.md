@@ -14,7 +14,7 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - Criação e seleção de sessões.
 - Persistência de sessões, relatórios e transcrições no SQLite.
 - Recuperação dos registros ao reiniciar a aplicação.
-- Área de anotações por sessão, com autoria, categoria e texto original preservado.
+- Área de anotações por sessão, com categoria e texto original preservado.
 - Análise editorial das anotações pela Groq, armazenada separadamente do texto original.
 
 **Implementado nesta etapa:** gravação pelo microfone no navegador, com autorização confirmada na interface. Ao parar, o arquivo é baixado no computador e fica selecionado para transcrição manual pela Groq.
@@ -37,7 +37,7 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - **Frontend:** React + TypeScript + Vite.
 - **Backend:** Python + FastAPI.
 - **Banco local:** SQLite em `storage/sista_press.db` na raiz do repositório.
-- **IA:** Groq API, configurada por variáveis de ambiente; análise editorial das anotações sem checagem externa automática.
+- **IA:** Groq API, configurada por variáveis de ambiente; análise editorial das anotações sem checagem externa automática. Modelo de análise padrão: `openai/gpt-oss-120b`.
 - **Transcrição atual:** envio de arquivo à API Groq; não é streaming de áudio ao vivo.
 
 ## Desenvolvimento local
