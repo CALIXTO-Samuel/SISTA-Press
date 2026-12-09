@@ -164,7 +164,7 @@ def _extract_note_claims(session_id: str, note: dict[str, Any]) -> int:
 
 
 def _extract_note_claims_from_note(note: dict[str, Any]) -> list[dict[str, Any]]:
-    return _extract_note_claims(note.get("content", ""), note.get("category", "observacao"))
+    return _extract_note_claims_from_text(note.get("content", ""), note.get("category", "observacao"))
 
 
 def _search_web(query: str) -> list[dict[str, str]]:
