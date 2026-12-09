@@ -55,6 +55,11 @@ class NoteCreate(BaseModel):
     content: str = Field(min_length=3, max_length=10000)
 
 
+class NoteUpdate(BaseModel):
+    category: Literal["relato", "observacao", "percepcao", "duvida", "outro"] = "observacao"
+    content: str = Field(min_length=3, max_length=10000)
+
+
 @app.on_event("startup")
 def startup() -> None:
     database.initialize()
@@ -223,6 +228,24 @@ def notes_create(session_id: str, payload: NoteCreate) -> dict[str, Any]:
     if result is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
     return result
+
+
+@app.put("/api/sessions/{session_id}/notes/{note_id}")
+def notes_update(session_id: str, note_id: str, payload: NoteUpdate) -> dict[str, Any]:
+    content = payload.content.strip()
+    if len(content) < 3:
+        raise HTTPException(status_code=422, detail="A anotação precisa ter pelo menos três caracteres úteis.")
+    result = database.update_note(session_id, note_id, payload.category, content)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Anotação não encontrada nesta sessão.")
+    return result
+
+
+@app.delete("/api/sessions/{session_id}/notes/{note_id}")
+def notes_delete(session_id: str, note_id: str) -> dict[str, bool]:
+    if not database.delete_note(session_id, note_id):
+        raise HTTPException(status_code=404, detail="Anotação não encontrada nesta sessão.")
+    return {"deleted": True}
 
 
 @app.post("/api/sessions/{session_id}/notes/{note_id}/analyze")
