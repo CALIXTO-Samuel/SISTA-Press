@@ -106,6 +106,25 @@ class DatabaseTests(unittest.TestCase):
         self.assertNotIn("consolidated_text", database.get_session(session_id)["report"])
         self.assertFalse(database.delete_note(session_id, note["id"]))
 
+    def test_deleting_audio_removes_transcription_analysis_and_invalidates_consolidated_text(self):
+        session = database.create_session("Sessão com áudio", "SISTA IV")
+        session_id = session["id"]
+        transcript = database.save_transcription(
+            session_id, "gravacao.wav", {"text": "Fala associada ao áudio."}
+        )
+        database.save_transcription_analysis(transcript["id"], {"resumo": "Análise vinculada."})
+        database.save_consolidated_text(session_id, "Texto que inclui o áudio.")
+        audio = database.save_audio_file(
+            session_id, transcript["id"], "gravacao.wav", b"fake-audio-bytes", "audio/wav"
+        )
+        self.assertIsNotNone(audio)
+        self.assertTrue(database.delete_audio_file(session_id, audio["id"]))
+        loaded = database.get_session(session_id)
+        self.assertEqual(loaded["transcriptions"], [])
+        self.assertEqual(loaded["audio_files"], [])
+        self.assertNotIn("consolidated_text", loaded["report"])
+        self.assertFalse(database.delete_audio_file(session_id, audio["id"]))
+
     def test_missing_session_returns_none(self):
         self.assertIsNone(database.get_session("missing"))
         self.assertIsNone(database.save_transcription("missing", "x.wav", {"text": "x"}))
