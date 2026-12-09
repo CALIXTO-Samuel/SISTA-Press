@@ -73,7 +73,7 @@ A versão atual permite importar arquivos e gravar pelo microfone no navegador. 
 
 
 ## Anotações e observações
-- Cada anotação pertence a uma sessão e pode registrar autor, categoria e texto original.
+- Cada anotação pertence a uma sessão e registra categoria e texto original.
 - Categorias: relato, observação, percepção pessoal, dúvida ou outro.
 - O texto original é preservado e exibido sem reescrita.
 - A IA gera uma camada separada com resumo, relevância editorial, motivos, possíveis contribuições ao relatório, verificações sugeridas e cuidados editoriais.
