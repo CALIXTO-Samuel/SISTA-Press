@@ -39,6 +39,11 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(loaded["report"]["topic"], "Teste")
         self.assertEqual(loaded["transcriptions"][0]["text"], transcript["text"])
         self.assertEqual(loaded["transcriptions"][0]["segments"][0]["start"], 0.0)
+        analysis = {"resumo": "A sessão discutiu uma proposta.", "temas": ["proposta"]}
+        analysis_saved = database.save_transcription_analysis(saved["id"], analysis)
+        self.assertEqual(analysis_saved["analysis"]["resumo"], analysis["resumo"])
+        reloaded = database.get_session(session_id)
+        self.assertEqual(reloaded["transcriptions"][0]["analysis"]["analysis"]["resumo"], analysis["resumo"])
 
     def test_notes_are_persisted_separately_from_original_text(self):
         session = database.create_session("Sessão com notas", "SISTA IV")
