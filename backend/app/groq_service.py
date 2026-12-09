@@ -57,7 +57,10 @@ def analyze_note(content: str, category: str) -> dict[str, Any]:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
 
     client = Groq(api_key=api_key)
-    model = os.getenv("GROQ_ANALYSIS_MODEL", "llama-3.3-70b-versatile")
+    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-120b")
+    # Compatibilidade com instalações locais que ainda usam o modelo aposentado.
+    if model == "llama-3.3-70b-versatile":
+        model = "openai/gpt-oss-120b"
     response = client.chat.completions.create(
         model=model,
         temperature=0.2,
