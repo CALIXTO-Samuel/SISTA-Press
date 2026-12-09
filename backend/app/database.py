@@ -161,11 +161,12 @@ def list_notes(session_id: str) -> list[dict[str, Any]] | None:
 
 def _note_row(row: sqlite3.Row) -> dict[str, Any]:
     item = dict(row)
+    item.pop("author", None)
     item["ai_analysis"] = json.loads(item.pop("ai_analysis_json") or "{}")
     return item
 
 
-def create_note(session_id: str, author: str, category: str, content: str) -> dict[str, Any] | None:
+def create_note(session_id: str, category: str, content: str) -> dict[str, Any] | None:
     note_id, timestamp = str(uuid4()), now()
     with connect() as db:
         exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
@@ -173,9 +174,9 @@ def create_note(session_id: str, author: str, category: str, content: str) -> di
             return None
         db.execute(
             """INSERT INTO notes
-            (id,session_id,author,category,content,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?)""",
-            (note_id, session_id, author, category, content, timestamp, timestamp),
+            (id,session_id,category,content,created_at,updated_at)
+            VALUES(?,?,?,?,?,?)""",
+            (note_id, session_id, category, content, timestamp, timestamp),
         )
         row = db.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
     return _note_row(row)
