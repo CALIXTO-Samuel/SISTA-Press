@@ -134,3 +134,59 @@ class DatabaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_claims_and_evidence_are_persisted_and_linked(self):
+        session = database.create_session("Sessão de apuração", "SISTA IV")
+        session_id = session["id"]
+        transcript = database.save_transcription(
+            session_id, "fala.wav", {"text": "A cidade possui três hospitais."}
+        )
+        claim = database.create_claim(session_id, {
+            "transcription_id": transcript["id"],
+            "segment_index": 2,
+            "exact_quote": "A cidade possui três hospitais.",
+            "normalized_claim": "A cidade possui três hospitais.",
+            "speaker": "Delegação A",
+            "status": "Não verificada",
+        })
+        self.assertIsNotNone(claim)
+        evidence = database.create_evidence(session_id, {
+            "claim_id": claim["id"],
+            "title": "Cadastro oficial de unidades de saúde",
+            "institution": "Secretaria de Saúde",
+            "url": "https://example.org/saude",
+            "excerpt": "Relação de unidades cadastradas.",
+            "relation": "Contexto",
+        })
+        self.assertIsNotNone(evidence)
+        self.assertEqual(database.list_claims(session_id)[0]["status"], "Não verificada")
+        self.assertEqual(database.list_evidence(session_id)[0]["claim_id"], claim["id"])
+
+        updated = database.update_claim(session_id, claim["id"], {
+            "transcription_id": transcript["id"],
+            "segment_index": 2,
+            "exact_quote": "A cidade possui três hospitais.",
+            "normalized_claim": "A cidade possui três hospitais.",
+            "speaker": "Delegação A",
+            "status": "Confirmada",
+            "confidence": "Média",
+            "rationale": "A fonte oficial consultada sustenta a informação.",
+        })
+        self.assertEqual(updated["status"], "Confirmada")
+        self.assertTrue(database.delete_claim(session_id, claim["id"]))
+        self.assertIsNone(database.list_evidence(session_id)[0]["claim_id"])
+        self.assertTrue(database.delete_evidence(session_id, evidence["id"]))
+        self.assertEqual(database.list_evidence(session_id), [])
+
+    def test_claims_and_evidence_are_scoped_to_session(self):
+        first = database.create_session("Primeira", "SISTA IV")
+        second = database.create_session("Segunda", "SISTA IV")
+        claim = database.create_claim(first["id"], {"normalized_claim": "Afirmação de teste"})
+        self.assertIsNotNone(claim)
+        self.assertIsNone(database.update_claim(second["id"], claim["id"], {
+            "normalized_claim": "Tentativa de alteração"
+        }))
+        self.assertFalse(database.delete_claim(second["id"], claim["id"]))
+        self.assertIsNone(database.list_claims("sessao-inexistente"))
+        self.assertIsNone(database.list_evidence("sessao-inexistente"))
