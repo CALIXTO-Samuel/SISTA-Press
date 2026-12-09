@@ -4,7 +4,7 @@
 Ferramenta pessoal para apoiar a cobertura jornalística do SISTA IV, desde a captação de áudio até a organização de informações e preparação de relatórios.
 
 ## Estado de implementação
-A versão 0.5.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, formulário de informações do relatório, transcrição de arquivos via Groq, análise editorial de transcrições e anotações persistida separadamente. Pesquisa externa de fontes, checagem factual e PDF final ainda estão pendentes.
+A versão 0.6.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, formulário de informações do relatório, transcrição de arquivos via Groq, análise editorial de transcrições e anotações persistida separadamente. Pesquisa externa de fontes, checagem factual e PDF final ainda estão pendentes.
 
 ## Navegação
 1. Painel
@@ -88,6 +88,10 @@ A análise é solicitada por transcrição na aba Análise da IA. O resultado co
 
 ## Texto consolidado — versão 0.5.0
 A aba Texto consolidado gera um rascunho editorial a partir das informações do relatório, transcrições e anotações da sessão, incluindo análises de IA disponíveis. O texto é persistido no campo consolidado_text do relatório da sessão, apresentado em modo de leitura e pode ser copiado. O usuário solicita uma nova geração para incorporar registros recentes. A geração não faz pesquisa externa nem confirma alegações.
+
+## Edição e exclusão de anotações — versão 0.6.0
+
+Cada anotação pode ser editada ou excluída individualmente. Ao editar, o texto original é atualizado, a análise de IA anterior é removida e o status volta para pendente, permitindo uma nova análise. Ao editar ou excluir uma anotação, o texto consolidado salvo é invalidado para evitar conteúdo desatualizado; o usuário pode gerar uma nova versão. As demais anotações, transcrições e análises de transcrições são preservadas.
 
 ## Limpeza de análises
 A ação Apagar análises remove as análises de IA das transcrições e anotações e também o rascunho consolidado. Os textos originais das transcrições, das anotações e as informações do relatório são preservados. A ação é limitada à sessão selecionada.
