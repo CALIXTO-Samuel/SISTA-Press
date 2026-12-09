@@ -4,11 +4,11 @@ import {
   LayoutDashboard, ListChecks, MessageSquareText, Mic, Search, Settings2, ShieldCheck, StickyNote,
 } from "lucide-react";
 
-type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "factcheck" | "sources" | "report" | "notes";
+type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "consolidated" | "factcheck" | "sources" | "report" | "notes";
 type Segment = { start: number; end: number; text: string };
 type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
-type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string };
+type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
 type Session = { id: string; title: string; event: string; created_at: string; updated_at: string; transcription_count?: number; report?: Report; transcriptions?: Transcript[] };
 
 const API = "http://127.0.0.1:8000";
@@ -23,6 +23,7 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "audio", label: "Áudio", icon: Mic },
   { id: "transcript", label: "Transcrição literal", icon: AudioLines },
   { id: "analysis", label: "Análise da IA", icon: MessageSquareText },
+  { id: "consolidated", label: "Texto consolidado", icon: FileText },
   { id: "factcheck", label: "Checagem de fatos", icon: ShieldCheck },
   { id: "sources", label: "Fontes", icon: BookOpen },
   { id: "report", label: "Informações do relatório", icon: FileText },
@@ -30,7 +31,7 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
 ];
 const statusLabels: Record<Tab, string> = {
   overview: "Visão geral", sessions: "Sessões", audio: "Captação e gravações",
-  transcript: "Registro literal das falas", analysis: "Interpretação e organização",
+  transcript: "Registro literal das falas", analysis: "Interpretação e organização", consolidated: "Texto editorial consolidado",
   factcheck: "Investigação de afirmações", sources: "Biblioteca de evidências",
   report: "Dados editoriais da cobertura", notes: "Registros de voluntários e observações",
 };
@@ -212,7 +213,7 @@ function App() {
             <div className="section-heading"><h3>Sessão atual</h3><span>{sessions.length} registro(s)</span></div>
             {currentSession && <button className="current-session-card" onClick={()=>setTab("sessions")}><div><strong>{currentSession.title}</strong><span>{currentSession.event || "Evento não informado"}</span></div><span>{currentSession.transcriptions?.length ?? currentSession.transcription_count ?? 0} transcrição(ões)</span></button>}
             <div className="section-heading"><h3>Áreas de trabalho</h3><span>8 módulos</span></div>
-            <div className="module-grid">{navigation.slice(1).map(({id,label,icon:Icon},index)=><button className="module-card" key={id} onClick={()=>setTab(id)}><div className="module-icon"><Icon size={19}/></div><strong>{label}</strong><span>{["Organize coberturas e sessões","Grave ou importe áudio","Consulte falas preservadas no banco","Identifique argumentos e temas","Pesquise e classifique afirmações","Consulte documentos e referências","Prepare os dados do relatório","Registre informações de voluntários e observações"][index]}</span></button>)}</div>
+            <div className="module-grid">{navigation.slice(1).map(({id,label,icon:Icon},index)=><button className="module-card" key={id} onClick={()=>setTab(id)}><div className="module-icon"><Icon size={19}/></div><strong>{label}</strong><span>{["Organize coberturas e sessões","Grave ou importe áudio","Consulte falas preservadas no banco","Identifique argumentos e temas","Copie o texto editorial integrado","Pesquise e classifique afirmações","Consulte documentos e referências","Prepare os dados do relatório","Registre informações de voluntários e observações"][index]}</span></button>)}</div>
             <div className="section-heading"><h3>Estado das integrações</h3></div>
             <div className="integration-grid"><div className="integration-card"><div className="integration-title"><Activity size={18}/><strong>Servidor local</strong></div><span className="state good">Conectado</span><p>API e banco SQLite ativos.</p></div><div className="integration-card"><div className="integration-title"><Search size={18}/><strong>Groq API</strong></div><span className={groqConfigured?"state good":"state pending"}>{groqConfigured?"Chave detectada":"Aguardando configuração"}</span><p>Transcrição de arquivos disponível.</p></div></div>
           </section>}
@@ -235,13 +236,14 @@ function App() {
           </section>}
           {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.length>0&&<div className="segment-list">{item.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
+          {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
           {tab === "report" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados editoriais associados à sessão selecionada.</p></div><span className="autosave">{saved==="saving"?"Salvando…":saved==="error"?"Falha ao salvar":"Salvo no SQLite"}</span></div>
             <div className="form-section"><div className="form-section-title"><FileText size={18}/><div><h3>Identificação</h3><p>Informações gerais da cobertura.</p></div></div><div className="form-grid">
               <Field label="Título do relatório" value={report.title} onChange={v=>setReport({...report,title:v})} wide/><Field label="Evento" value={report.event} onChange={v=>setReport({...report,event:v})}/><Field label="Data" type="date" value={report.date} onChange={v=>setReport({...report,date:v})}/><Field label="Local" value={report.location} onChange={v=>setReport({...report,location:v})}/><Field label="Horário de início" type="time" value={report.startTime} onChange={v=>setReport({...report,startTime:v})}/><Field label="Horário de encerramento" type="time" value={report.endTime} onChange={v=>setReport({...report,endTime:v})}/><Field label="Tipo de sessão" value={report.sessionType} onChange={v=>setReport({...report,sessionType:v})}/><Field label="Comissão / tribunal" value={report.committee} onChange={v=>setReport({...report,committee:v})}/><Field label="Tema central" value={report.topic} onChange={v=>setReport({...report,topic:v})} wide/><Field label="Pauta" value={report.agenda} onChange={v=>setReport({...report,agenda:v})} multiline/><Field label="Objetivo da sessão" value={report.objective} onChange={v=>setReport({...report,objective:v})} multiline/><Field label="Contexto histórico e institucional" value={report.context} onChange={v=>setReport({...report,context:v})} multiline wide/><Field label="Participantes, delegações e representantes" value={report.participants} onChange={v=>setReport({...report,participants:v})} multiline wide/><Field label="Principais acontecimentos" value={report.keyEvents} onChange={v=>setReport({...report,keyEvents:v})} multiline wide/><Field label="Perguntas levantadas" value={report.questions} onChange={v=>setReport({...report,questions:v})} multiline/><Field label="Respostas relevantes" value={report.answers} onChange={v=>setReport({...report,answers:v})} multiline/><Field label="Decisões e encaminhamentos" value={report.decisions} onChange={v=>setReport({...report,decisions:v})} multiline wide/><Field label="Cronologia dos acontecimentos" value={report.timeline} onChange={v=>setReport({...report,timeline:v})} multiline wide/><Field label="Observações do jornalista" value={report.journalistNotes} onChange={v=>setReport({...report,journalistNotes:v})} multiline wide/><label className="field"><span>Situação editorial</span><select value={report.editorialStatus} onChange={e=>setReport({...report,editorialStatus:e.target.value})}><option value="em preparação">Em preparação</option><option value="em revisão">Em revisão</option><option value="finalizado">Finalizado</option></select></label>
             </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div>
           </section>}
-          {tab==="analysis"&&<section className="content narrow"><div className="welcome-row"><div><h2>Análise da IA</h2><p>Análises editoriais vinculadas às transcrições e aos trechos originais. O texto literal nunca é substituído.</p></div></div>{currentSession?<TranscriptionAnalysisPanel sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para analisar as transcrições."/>}</section>}
+          {tab==="analysis"&&<section className="content narrow"><div className="welcome-row"><div><h2>Análise da IA</h2><p>Análises editoriais vinculadas às transcrições e aos trechos originais. O texto literal nunca é substituído.</p></div>{currentSession&&<button className="danger-button" onClick={async()=>{if(!window.confirm("Apagar todas as análises de IA desta sessão? Transcrições e anotações originais serão preservadas."))return;const r=await fetch(API+"/api/sessions/"+currentSession.id+"/ai-analyses",{method:"DELETE"});if(r.ok){await loadSession(currentSession.id);window.alert("Análises apagadas. Os registros originais foram preservados.");}else window.alert("Não foi possível apagar as análises.");}}>Apagar análises</button>}</div>{currentSession?<TranscriptionAnalysisPanel sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para analisar as transcrições."/>}</section>}
           {["factcheck","sources"].includes(tab)&&<section className="content"><div className="coming-panel"><div className="coming-icon"><ListChecks size={24}/></div><h2>{activeLabel}</h2><p>Este módulo ainda não realiza pesquisas externas nem classificações. A checagem de fatos e a biblioteca de fontes serão implementadas na próxima etapa.</p><div className="coming-note"><CircleHelp size={17}/> A análise da IA identifica alegações que merecem investigação, mas não as confirma nem as contradiz automaticamente.</div></div></section>}
         </>}
       </main>
@@ -396,4 +398,33 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
     {error&&<p className="error-message">{error}</p>}
     {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no backend para habilitar a análise.</p>}
   </>;
+}
+
+
+function ConsolidatedTextPanel({session,groqConfigured,onUpdated}:{session:Session;groqConfigured:boolean;onUpdated:()=>Promise<void>}) {
+  const [content,setContent]=useState(session.report?.consolidated_text||"");
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  useEffect(()=>{setContent(session.report?.consolidated_text||"");},[session.id,session.report?.consolidated_text]);
+  async function generate() {
+    setBusy(true);setMessage("");
+    try {
+      const response=await fetch(API+"/api/sessions/"+session.id+"/consolidate",{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível gerar o texto.");
+      setContent(data.content||"");await onUpdated();setMessage("Texto gerado e salvo. Revise antes de publicar.");
+    } catch(err) {setMessage(err instanceof Error?err.message:"Erro ao gerar o texto.");}
+    finally {setBusy(false);}
+  }
+  async function copyText() {
+    try {await navigator.clipboard.writeText(content);setMessage("Texto copiado.");}
+    catch {setMessage("Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.");}
+  }
+  return <div className="form-section">
+    <div className="form-section-title"><FileText size={18}/><div><h3>Rascunho editorial</h3><p>Combina informações da sessão, conteúdo literal dos áudios e anotações de campo.</p></div></div>
+    {content?<><div className="consolidated-preview">{content}</div><div className="form-footer"><span>Texto salvo no banco local · revise nomes, contexto e pontos não confirmados.</span><div className="button-row"><button className="secondary-button" onClick={copyText}>Copiar texto</button><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Gerando…":"Atualizar com novos registros"}</button></div></div></>:<><p className="helper-warning">Ainda não há texto consolidado. A IA vai usar os áudios e as anotações já salvos nesta sessão.</p><div className="form-footer"><span>Os registros originais não serão alterados.</span><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Gerando…":"Gerar texto consolidado"}</button></div></>}
+    {message&&<p className={message.includes("não foi")||message.includes("Erro")?"error-message":"helper-success"}>{message}</p>}
+    {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY para gerar o texto editorial.</p>}
+    <small className="editorial-disclaimer">Rascunho produzido por IA com base apenas nos materiais registrados. Não equivale a uma checagem de fatos nem a um relatório publicado.</small>
+  </div>;
 }
