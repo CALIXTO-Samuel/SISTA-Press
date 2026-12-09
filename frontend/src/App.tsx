@@ -319,7 +319,7 @@ function App() {
             </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div>
           </section>}
           {tab==="analysis"&&<section className="content narrow"><div className="welcome-row"><div><h2>Análise da IA</h2><p>Análises editoriais vinculadas às transcrições e aos trechos originais. O texto literal nunca é substituído.</p></div>{currentSession&&<button className="danger-button" onClick={async()=>{if(!window.confirm("Apagar todas as análises de IA desta sessão? Transcrições e anotações originais serão preservadas."))return;const r=await fetch(API+"/api/sessions/"+currentSession.id+"/ai-analyses",{method:"DELETE"});if(r.ok){await loadSession(currentSession.id);window.alert("Análises apagadas. Os registros originais foram preservados.");}else window.alert("Não foi possível apagar as análises.");}}>Apagar análises</button>}</div>{currentSession?<TranscriptionAnalysisPanel sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para analisar as transcrições."/>}</section>}
-          {["factcheck","sources"].includes(tab)&&<section className="content"><div className="welcome-row"><div><h2>{activeLabel}</h2><p>{tab==="factcheck"?"A IA identifica argumentos e afirmações nos áudios, pesquisa as afirmações verificáveis e preenche esta área automaticamente.":"A IA registra automaticamente as fontes, trechos e relações encontrados durante a pesquisa das afirmações."}</p></div></div>{currentSession?<InvestigationPanel key={currentSession.id} sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} mode={tab as "factcheck"|"sources"} groqConfigured={groqConfigured}/>:<Empty text="Selecione uma sessão para investigar afirmações e organizar evidências."/>}</section>}
+          {["factcheck","sources"].includes(tab)&&<section className="content"><div className="welcome-row"><div><h2>{activeLabel}</h2><p>{tab==="factcheck"?"A IA identifica argumentos e afirmações nos áudios, pesquisa as afirmações verificáveis e preenche esta área automaticamente.":"A IA registra automaticamente as fontes, trechos e relações encontrados durante a pesquisa das afirmações."}</p></div></div>{currentSession?<InvestigationPanel key={currentSession.id} sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} mode={tab as "factcheck"|"sources"} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para investigar afirmações e organizar evidências."/>}</section>}
         </>}
       </main>
     </div>
@@ -624,7 +624,7 @@ function MarkdownContent({source}:{source:string}) {
 }
 
 
-function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sessionId:string;transcriptions:Transcript[];mode:"factcheck"|"sources";groqConfigured:boolean}) {
+function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpdated}:{sessionId:string;transcriptions:Transcript[];mode:"factcheck"|"sources";groqConfigured:boolean;onUpdated:()=>Promise<void>}) {
   const [claims,setClaims]=useState<Claim[]>([]);
   const [evidence,setEvidence]=useState<Evidence[]>([]);
   const [loading,setLoading]=useState(true);
@@ -650,6 +650,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sess
       const data=await response.json();
       if(!response.ok)throw new Error(data.detail||"A investigação automática não foi concluída.");
       await load();
+      await onUpdated();
       if(!silent)setMessage("Atualização concluída: "+data.new_claims+" nova(s) afirmação(ões), "+data.researched_claims+" pesquisada(s), "+data.claims_without_results+" sem resultados e "+data.research_failures+" falha(s) de pesquisa.");
     } catch(e) {
       if(!silent)setError(e instanceof Error?e.message:"Erro na investigação automática.");
