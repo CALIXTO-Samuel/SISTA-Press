@@ -195,3 +195,61 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         "disclaimer": "Análise editorial automática. Não substitui apuração, pesquisa de fontes ou revisão humana.",
     }
     return normalized
+
+
+def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[str, Any]], notes: list[dict[str, Any]]) -> str:
+    """Creates an editable editorial draft grounded only in the session material."""
+    import json
+
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
+    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-120b")
+    if model == "llama-3.3-70b-versatile":
+        model = "openai/gpt-oss-120b"
+    transcript_items = []
+    for item in transcriptions[:30]:
+        transcript_items.append({
+            "arquivo": item.get("filename"),
+            "texto_literal": str(item.get("text", ""))[:18000],
+            "analise_ia": item.get("analysis", {}).get("analysis", {}) if item.get("analysis") else {},
+        })
+    note_items = [{
+        "categoria": item.get("category"),
+        "texto_original": str(item.get("content", ""))[:5000],
+        "analise_ia": item.get("ai_analysis", {}),
+    } for item in notes[:100]]
+    client = Groq(api_key=api_key)
+    response = client.chat.completions.create(
+        model=model,
+        temperature=0.2,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Você é editor de uma equipe de imprensa. Produza um rascunho editorial claro, coeso e natural "
+                    "em português brasileiro, pronto para revisão humana. Use somente os dados fornecidos. "
+                    "Não invente nomes, cargos, datas, falas, fatos, contexto, fontes ou reações. "
+                    "Não transforme percepções e observações em fatos confirmados. Identifique com expressões "
+                    "como 'segundo anotação de campo' ou 'ponto ainda a confirmar' o que não estiver corroborado. "
+                    "Preserve citações entre aspas somente quando forem trechos literais da transcrição. "
+                    "Não copie a análise da IA como se fosse evidência; use-a apenas como apoio editorial. "
+                    "Organize em título, contexto, desenvolvimento, principais argumentos e questões pendentes. "
+                    "Se faltarem dados, omita a seção ou marque claramente o que precisa ser preenchido. "
+                    "Retorne apenas o texto final, sem comentários sobre o processo."
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps({
+                    "informacoes_do_relatorio": report,
+                    "transcricoes": transcript_items,
+                    "anotacoes_e_observacoes": note_items,
+                }, ensure_ascii=False),
+            },
+        ],
+    )
+    content = response.choices[0].message.content or ""
+    if not content.strip():
+        raise RuntimeError("A IA retornou um texto consolidado vazio.")
+    return content.strip()
