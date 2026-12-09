@@ -196,6 +196,27 @@ function App() {
     }
   }
 
+  async function deleteLegacyTranscription(transcriptionId: string, filename: string) {
+    if (!currentSession) return;
+    const confirmed = window.confirm(
+      `Excluir o registro antigo de “${filename}” do SISTA Press? A transcrição, os segmentos, a análise da IA e o texto consolidado da sessão serão apagados. Nenhum arquivo baixado no Mac será alterado.`
+    );
+    if (!confirmed) return;
+    setDeletingAudioId(transcriptionId); setAudioDeleteError("");
+    try {
+      const response = await fetch(`${API}/api/sessions/${currentSession.id}/transcriptions/${transcriptionId}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Não foi possível excluir o registro.");
+      setTranscription(null);
+      await loadSession(currentSession.id);
+      await refreshSessions();
+    } catch (error) {
+      setAudioDeleteError(error instanceof Error ? error.message : "Erro ao excluir o registro.");
+    } finally {
+      setDeletingAudioId("");
+    }
+  }
+
   async function transcribe() {
     if (!audioFile || !currentSession) return;
     setTranscribing(true); setTranscriptionError(""); setTranscription(null);
@@ -267,6 +288,14 @@ function App() {
                     <button className="danger-button" disabled={deletingAudioId !== ""} onClick={() => deleteAudio(audio.id, audio.filename)}>{deletingAudioId === audio.id ? "Excluindo…" : "Excluir áudio e dados"}</button>
                   </article>)}</div>}
               {audioDeleteError && <p className="error-message">{audioDeleteError}</p>}
+              {((currentSession?.transcriptions ?? []).filter(item => !(currentSession?.audio_files ?? []).some(audio => audio.transcription_id === item.id))).length > 0 && <>
+                <div className="section-heading"><h3>Registros anteriores</h3><span>Sem arquivo interno</span></div>
+                <p className="helper-warning">Estes registros foram criados antes do armazenamento de áudio no SISTA Press. É possível apagar a transcrição e os dados derivados; o arquivo baixado no Mac não será alterado.</p>
+                <div className="transcript-history">{(currentSession?.transcriptions ?? []).filter(item => !(currentSession?.audio_files ?? []).some(audio => audio.transcription_id === item.id)).map(item => <article className="audio-file-row" key={item.id}>
+                  <div><strong>{item.filename}</strong><small>Registro de {new Date(item.created_at).toLocaleString("pt-BR")}</small></div>
+                  <button className="danger-button" disabled={deletingAudioId !== ""} onClick={() => deleteLegacyTranscription(item.id, item.filename)}>{deletingAudioId === item.id ? "Excluindo…" : "Excluir registro e dados"}</button>
+                </article>)}</div>
+              </>}
             </div>
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{transcription.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
