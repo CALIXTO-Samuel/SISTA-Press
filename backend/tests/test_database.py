@@ -132,10 +132,6 @@ class DatabaseTests(unittest.TestCase):
         self.assertIsNone(database.create_note("missing", "observacao", "Texto de teste"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_claims_and_evidence_are_persisted_and_linked(self):
         session = database.create_session("Sessão de apuração", "SISTA IV")
         session_id = session["id"]
@@ -190,3 +186,6 @@ if __name__ == "__main__":
         self.assertFalse(database.delete_claim(second["id"], claim["id"]))
         self.assertIsNone(database.list_claims("sessao-inexistente"))
         self.assertIsNone(database.list_evidence("sessao-inexistente"))
+
+if __name__ == "__main__":
+    unittest.main()
