@@ -4,7 +4,7 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.5.0
+## Estado atual — versão 0.6.0
 
 **Implementado:**
 - Interface React + TypeScript.
@@ -111,9 +111,13 @@ A chave Groq deve permanecer no arquivo `.env` local, ignorado pelo Git. O envio
 - [Plano de testes](docs/TEST_PLAN.md)
 
 
-### Texto consolidado e limpeza de análises — versão 0.5.0
+### Texto consolidado e limpeza de análises — versão 0.6.0
 A aba **Texto consolidado** gera um rascunho editorial com informações do relatório, transcrições e anotações. O texto é salvo no banco local, exibido em modo de leitura e pode ser copiado. Para incorporar registros novos, o usuário solicita uma atualização. O texto deve ser revisado antes de qualquer publicação.
 
 Na aba **Análise da IA**, a ação **Apagar análises** remove as análises das transcrições e das anotações da sessão, mas preserva os textos originais, áudios baixados pelo usuário e informações do relatório. Essa ação não apaga sessões nem transcrições.
 
-A transcrição continua sendo por arquivo: a gravação é encerrada, o arquivo é enviado e só então o serviço retorna o texto. A versão 0.5.0 não oferece transcrição em tempo real.
+A transcrição continua sendo por arquivo: a gravação é encerrada, o arquivo é enviado e só então o serviço retorna o texto. A versão 0.6.0 não oferece transcrição em tempo real.
+
+### Edição e exclusão de anotações — versão 0.6.0
+
+Cada anotação pode ser editada ou excluída na própria aba Anotações e observações. Ao editar, a análise anterior é removida e pode ser refeita; ao editar ou excluir, o texto consolidado salvo é invalidado para evitar que continue exibindo uma versão desatualizada. Transcrições e demais anotações permanecem preservadas.
