@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import database
-from .groq_service import analyze_note, analyze_transcription, transcribe_audio
+from .groq_service import analyze_note, analyze_transcription, create_consolidated_text, transcribe_audio
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -167,6 +167,39 @@ def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, 
     if saved is None:
         raise HTTPException(status_code=404, detail="Transcrição não encontrada.")
     return saved
+
+
+@app.post("/api/sessions/{session_id}/consolidate")
+def sessions_consolidate(session_id: str) -> dict[str, Any]:
+    if not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
+    session = database.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    notes = database.list_notes(session_id) or []
+    try:
+        content = create_consolidated_text(session["report"], session["transcriptions"], notes)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Não foi possível gerar o texto consolidado. Os registros originais foram preservados.") from exc
+    database.save_consolidated_text(session_id, content)
+    return {"content": content, "updated_at": database.now()}
+
+
+@app.put("/api/sessions/{session_id}/consolidated-text")
+def sessions_save_consolidated(session_id: str, payload: dict[str, str]) -> dict[str, bool]:
+    content = payload.get("content", "")
+    if len(content) > 100000:
+        raise HTTPException(status_code=413, detail="O texto excede o limite de 100.000 caracteres.")
+    if not database.save_consolidated_text(session_id, content):
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return {"saved": True}
+
+
+@app.delete("/api/sessions/{session_id}/ai-analyses")
+def sessions_delete_ai_analyses(session_id: str) -> dict[str, bool]:
+    if not database.delete_session_ai_analyses(session_id):
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return {"deleted": True}
 
 
 @app.get("/api/sessions/{session_id}/notes")
