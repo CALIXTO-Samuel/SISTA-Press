@@ -4,7 +4,7 @@
 Ferramenta pessoal para apoiar a cobertura jornalística do SISTA IV, desde a captação de áudio até a organização de informações e preparação de relatórios.
 
 ## Estado de implementação
-A versão 0.2.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, salvamento de relatórios e transcrição de arquivos via Groq. Gravação contínua, transcrição progressiva, análise de IA, pesquisa de fontes, checagem automatizada e PDF final ainda estão pendentes.
+A versão 0.3.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, relatórios, transcrição de arquivos via Groq e uma área persistente de anotações com análise editorial pela IA. Transcrição progressiva, análise das falas, pesquisa de fontes, checagem automatizada e PDF final ainda estão pendentes.
 
 ## Navegação
 1. Painel
@@ -15,10 +15,10 @@ A versão 0.2.0 oferece interface local, API FastAPI, banco SQLite, gerenciament
 6. Checagem de fatos
 7. Fontes
 8. Informações do relatório
-9. Exportações
+9. Anotações e observações\n10. Exportações
 
 ## Persistência
-Cada sessão deve conter seu relatório e suas transcrições. Na versão atual, sessões, relatórios e transcrições são armazenados em SQLite local. O banco padrão fica em `storage/sista_press.db`, ignorado pelo Git.
+Cada sessão contém relatório, transcrições e anotações. Na versão atual, sessões, relatórios, transcrições, anotações e análises de anotações são armazenados em SQLite local. O banco padrão fica em `storage/sista_press.db`, ignorado pelo Git.
 
 ## Duas camadas de texto
 ### Transcrição literal
@@ -70,3 +70,13 @@ A versão atual permite importar arquivos e gravar pelo microfone no navegador. 
 - Não inventar falantes, fontes, citações, datas ou fatos.
 - Diferenciar dados observados, declarações, inferências e opiniões.
 - Toda classificação automática permanece sujeita a revisão humana.
+
+
+## Anotações e observações
+- Cada anotação pertence a uma sessão e pode registrar autor, categoria e texto original.
+- Categorias: relato, observação, percepção pessoal, dúvida ou outro.
+- O texto original é preservado e exibido sem reescrita.
+- A IA gera uma camada separada com resumo, relevância editorial, motivos, possíveis contribuições ao relatório, verificações sugeridas e cuidados editoriais.
+- A análise não confirma a veracidade do relato e não realiza pesquisa externa. A ausência de confirmação deve ser tratada como ponto a investigar, nunca como prova de falsidade.
+- O voluntário pode registrar uma percepção sem que ela seja apresentada como fato.
+- A análise é opcional; o registro funciona mesmo sem a chave Groq.
