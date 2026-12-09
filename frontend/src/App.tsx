@@ -644,11 +644,11 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sess
     const [cd,ed]=await Promise.all([cr.json(),er.json()]);
     setClaims(cd);setEvidence(ed);
   }
-  async function runInvestigation(silent=false){
+  async function runInvestigation(silent=false,force=false){
     if(!groqConfigured||investigating)return;
     setInvestigating(true);setError("");
     try{
-      const response=await fetch(API+"/api/sessions/"+sessionId+"/investigate",{method:"POST"});
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/investigate"+(force?"?force=true":""),{method:"POST"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.detail||"A investigação automática não foi concluída.");
       await load();
@@ -673,7 +673,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sess
     try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims"+(editingClaim?"/"+editingClaim:""),{method:editingClaim?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Não foi possível salvar.");await load();setClaimForm(claimDefaults);setEditingClaim("");setMessage("Afirmação salva. A investigação automática será atualizada.");if(groqConfigured)void runInvestigation(true);}
     catch(e){setError(e instanceof Error?e.message:"Erro ao salvar.");}finally{setBusy(false);}
   }
-  async function removeClaim(id:string){if(!window.confirm("Excluir esta afirmação? As fontes relacionadas serão mantidas na biblioteca, sem vínculo com ela."))return;setBusy(true);try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims/"+id,{method:"DELETE"});if(!r.ok)throw new Error("Não foi possível excluir a afirmação.");await load();}catch(e){setError(e instanceof Error?e.message:"Erro ao excluir.");}finally{setBusy(false);}}
+  async function removeClaim(id:string){if(!window.confirm("Excluir esta afirmação? As fontes relacionadas serão mantidas na biblioteca, sem vínculo com ela."))return;setBusy(true);try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims/"+id,{method:"DELETE"});if(!r.ok)throw new Error("Não foi possível excluir a afirmação.");await load();if(groqConfigured)void runInvestigation(true);}catch(e){setError(e instanceof Error?e.message:"Erro ao excluir.");}finally{setBusy(false);}}
   async function importAiClaims(){
     setBusy(true);setError("");let added=0;
     try{
@@ -690,14 +690,14 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sess
     if(evidenceForm.url.trim()&&!/^https?:\/\//i.test(evidenceForm.url.trim())){setError("O endereço da fonte deve começar com http:// ou https://.");return;}
     setBusy(true);setError("");setMessage("");
     const payload={...evidenceForm,claim_id:evidenceForm.claim_id||null,accessed_at:new Date().toISOString().slice(0,10)};
-    try{const r=await fetch(API+"/api/sessions/"+sessionId+"/evidence"+(editingEvidence?"/"+editingEvidence:""),{method:editingEvidence?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Não foi possível salvar a fonte.");await load();setEvidenceForm(evidenceDefaults);setEditingEvidence("");setMessage("Fonte salva na biblioteca.");}
+    try{const r=await fetch(API+"/api/sessions/"+sessionId+"/evidence"+(editingEvidence?"/"+editingEvidence:""),{method:editingEvidence?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Não foi possível salvar a fonte.");await load();setEvidenceForm(evidenceDefaults);setEditingEvidence("");setMessage("Fonte salva na biblioteca.");if(groqConfigured)void runInvestigation(true);}
     catch(e){setError(e instanceof Error?e.message:"Erro ao salvar.");}finally{setBusy(false);}
   }
   async function removeEvidence(id:string){if(!window.confirm("Excluir esta evidência da biblioteca?"))return;setBusy(true);try{const r=await fetch(API+"/api/sessions/"+sessionId+"/evidence/"+id,{method:"DELETE"});if(!r.ok)throw new Error("Não foi possível excluir a evidência.");await load();}catch(e){setError(e instanceof Error?e.message:"Erro ao excluir.");}finally{setBusy(false);}}
   if(loading)return <Empty text="Carregando investigação e biblioteca…"/>;
   const statusClass=(status:string)=>status==="Confirmada"?"confirmed":status==="Contradita"?"contradicted":status==="Divergente"?"divergent":status==="Opinião"?"opinion":"unverified";
   return <div className="investigation-layout">
-    <div className="form-footer"><span>{investigating?"IA analisando materiais e pesquisando fontes externas…":groqConfigured?"Investigação automática ativada para transcrições e anotações desta sessão.":"Configure GROQ_API_KEY para ativar a investigação automática."}</span><button className="secondary-button" disabled={!groqConfigured||investigating||busy} onClick={()=>void runInvestigation(false)}>{investigating?"Investigando…":"Investigar agora"}</button></div>
+    <div className="form-footer"><span>{investigating?"IA analisando materiais e pesquisando fontes externas…":groqConfigured?"Investigação automática ativada para transcrições e anotações desta sessão.":"Configure GROQ_API_KEY para ativar a investigação automática."}</span><button className="secondary-button" disabled={!groqConfigured||investigating||busy} onClick={()=>void runInvestigation(false,true)}>{investigating?"Investigando…":"Investigar agora"}</button></div>
     {mode==="factcheck"?<>
       <div className="form-section">
         <div className="form-section-title"><ShieldCheck size={18}/><div><h3>{editingClaim?"Editar afirmação":"Nova afirmação para investigação"}</h3><p>Separe a citação literal da formulação normalizada. A classificação exige evidências e revisão humana.</p></div></div>
