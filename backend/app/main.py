@@ -17,7 +17,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.2.0",
+    version="0.3.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -154,11 +154,14 @@ def notes_list(session_id: str) -> list[dict[str, Any]]:
 
 @app.post("/api/sessions/{session_id}/notes")
 def notes_create(session_id: str, payload: NoteCreate) -> dict[str, Any]:
+    content = payload.content.strip()
+    if len(content) < 3:
+        raise HTTPException(status_code=422, detail="A anotação precisa ter pelo menos três caracteres úteis.")
     result = database.create_note(
         session_id,
         payload.author.strip(),
         payload.category,
-        payload.content.strip(),
+        content,
     )
     if result is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
