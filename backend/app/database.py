@@ -102,10 +102,15 @@ def initialize() -> None:
             confidence TEXT NOT NULL DEFAULT '',
             rationale TEXT NOT NULL DEFAULT '',
             editorial_notes TEXT NOT NULL DEFAULT '',
+            source_note_id TEXT REFERENCES notes(id) ON DELETE SET NULL,
+            research_status TEXT NOT NULL DEFAULT 'Pendente',
+            research_query TEXT NOT NULL DEFAULT '',
+            researched_at TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_claims_session ON claims(session_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_claims_note ON claims(source_note_id);
         CREATE TABLE IF NOT EXISTS evidence (
             id TEXT PRIMARY KEY,
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -126,6 +131,18 @@ def initialize() -> None:
         CREATE INDEX IF NOT EXISTS idx_evidence_session ON evidence(session_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_evidence_claim ON evidence(claim_id);
         """)
+        # Lightweight migrations for databases created by earlier SISTA Press versions.
+        claim_columns = {row["name"] for row in db.execute("PRAGMA table_info(claims)").fetchall()}
+        migrations = {
+            "source_note_id": "ALTER TABLE claims ADD COLUMN source_note_id TEXT REFERENCES notes(id) ON DELETE SET NULL",
+            "research_status": "ALTER TABLE claims ADD COLUMN research_status TEXT NOT NULL DEFAULT 'Pendente'",
+            "research_query": "ALTER TABLE claims ADD COLUMN research_query TEXT NOT NULL DEFAULT ''",
+            "researched_at": "ALTER TABLE claims ADD COLUMN researched_at TEXT NOT NULL DEFAULT ''",
+        }
+        for column, statement in migrations.items():
+            if column not in claim_columns:
+                db.execute(statement)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_claims_note ON claims(source_note_id)")
 
 
 def create_session(title: str, event: str) -> dict[str, Any]:
@@ -499,6 +516,7 @@ def create_claim(session_id: str, data: dict[str, Any]) -> dict[str, Any] | None
         if not exists:
             return None
         transcription_id = data.get("transcription_id") or None
+        source_note_id = data.get("source_note_id") or None
         if transcription_id:
             linked = db.execute(
                 "SELECT 1 FROM transcriptions WHERE id=? AND session_id=?",
@@ -506,15 +524,22 @@ def create_claim(session_id: str, data: dict[str, Any]) -> dict[str, Any] | None
             ).fetchone()
             if not linked:
                 raise ValueError("A transcrição selecionada não pertence a esta sessão.")
+        if source_note_id and not db.execute(
+            "SELECT 1 FROM notes WHERE id=? AND session_id=?", (source_note_id, session_id)
+        ).fetchone():
+            raise ValueError("A anotação selecionada não pertence a esta sessão.")
         db.execute(
             """INSERT INTO claims
             (id,session_id,transcription_id,segment_index,exact_quote,normalized_claim,
-             speaker,status,confidence,rationale,editorial_notes,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             speaker,status,confidence,rationale,editorial_notes,source_note_id,
+             research_status,research_query,researched_at,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (claim_id, session_id, transcription_id, data.get("segment_index"),
              data.get("exact_quote", ""), data["normalized_claim"], data.get("speaker", ""),
              data.get("status", "Não verificada"), data.get("confidence", ""),
-             data.get("rationale", ""), data.get("editorial_notes", ""), timestamp, timestamp),
+             data.get("rationale", ""), data.get("editorial_notes", ""), source_note_id,
+             data.get("research_status", "Pendente"), data.get("research_query", ""),
+             data.get("researched_at", ""), timestamp, timestamp),
         )
         row = db.execute("SELECT * FROM claims WHERE id=?", (claim_id,)).fetchone()
     return _claim_row(row)
@@ -524,26 +549,43 @@ def update_claim(session_id: str, claim_id: str, data: dict[str, Any]) -> dict[s
     timestamp = now()
     with connect() as db:
         transcription_id = data.get("transcription_id") or None
-        if transcription_id:
-            linked = db.execute(
-                "SELECT 1 FROM transcriptions WHERE id=? AND session_id=?",
-                (transcription_id, session_id),
-            ).fetchone()
-            if not linked:
-                raise ValueError("A transcrição selecionada não pertence a esta sessão.")
+        source_note_id = data.get("source_note_id") or None
+        if transcription_id and not db.execute(
+            "SELECT 1 FROM transcriptions WHERE id=? AND session_id=?", (transcription_id, session_id)
+        ).fetchone():
+            raise ValueError("A transcrição selecionada não pertence a esta sessão.")
+        if source_note_id and not db.execute(
+            "SELECT 1 FROM notes WHERE id=? AND session_id=?", (source_note_id, session_id)
+        ).fetchone():
+            raise ValueError("A anotação selecionada não pertence a esta sessão.")
         cursor = db.execute(
             """UPDATE claims SET transcription_id=?,segment_index=?,exact_quote=?,
             normalized_claim=?,speaker=?,status=?,confidence=?,rationale=?,
-            editorial_notes=?,updated_at=? WHERE id=? AND session_id=?""",
+            editorial_notes=?,source_note_id=?,research_status='Pendente',
+            research_query='',researched_at='',updated_at=? WHERE id=? AND session_id=?""",
             (transcription_id, data.get("segment_index"), data.get("exact_quote", ""),
              data["normalized_claim"], data.get("speaker", ""), data.get("status", "Não verificada"),
              data.get("confidence", ""), data.get("rationale", ""),
-             data.get("editorial_notes", ""), timestamp, claim_id, session_id),
+             data.get("editorial_notes", ""), source_note_id, timestamp, claim_id, session_id),
         )
         if cursor.rowcount == 0:
             return None
         row = db.execute("SELECT * FROM claims WHERE id=?", (claim_id,)).fetchone()
     return _claim_row(row)
+
+
+def update_claim_research(
+    claim_id: str, research_status: str, research_query: str, researched_at: str,
+    rationale: str, status: str, confidence: str,
+) -> bool:
+    with connect() as db:
+        cursor = db.execute(
+            """UPDATE claims SET research_status=?,research_query=?,researched_at=?,
+            rationale=?,status=?,confidence=?,updated_at=? WHERE id=?""",
+            (research_status, research_query, researched_at, rationale, status,
+             confidence, now(), claim_id),
+        )
+    return cursor.rowcount > 0
 
 
 def delete_claim(session_id: str, claim_id: str) -> bool:
