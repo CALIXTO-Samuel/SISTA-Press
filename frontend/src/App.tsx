@@ -27,7 +27,7 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "transcript", label: "Transcrição literal", icon: AudioLines },
   { id: "analysis", label: "Análise da IA", icon: MessageSquareText },
   { id: "consolidated", label: "Texto consolidado", icon: FileText },
-  { id: "factcheck", label: "Investigação de afirmações", icon: ShieldCheck },
+  { id: "factcheck", label: "Afirmações e argumentos", icon: ShieldCheck },
   { id: "sources", label: "Biblioteca de evidências", icon: BookOpen },
   { id: "report", label: "Informações do relatório", icon: FileText },
   { id: "notes", label: "Anotações e observações", icon: StickyNote },
@@ -35,7 +35,7 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
 const statusLabels: Record<Tab, string> = {
   overview: "Visão geral", sessions: "Sessões", audio: "Captação e gravações",
   transcript: "Registro literal das falas", analysis: "Interpretação e organização", consolidated: "Texto editorial consolidado",
-  factcheck: "Investigação de afirmações", sources: "Biblioteca de evidências",
+  factcheck: "Afirmações e argumentos", sources: "Biblioteca de evidências",
   report: "Dados editoriais da cobertura", notes: "Registros de voluntários e observações",
 };
 
@@ -628,134 +628,101 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sess
   const [claims,setClaims]=useState<Claim[]>([]);
   const [evidence,setEvidence]=useState<Evidence[]>([]);
   const [loading,setLoading]=useState(true);
-  const [busy,setBusy]=useState(false);
   const [investigating,setInvestigating]=useState(false);
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
-  const [editingClaim,setEditingClaim]=useState("");
-  const [editingEvidence,setEditingEvidence]=useState("");
-  const [claimForm,setClaimForm]=useState({transcription_id:"",segment_index:"",exact_quote:"",normalized_claim:"",speaker:"",status:"Não verificada",confidence:"",rationale:"",editorial_notes:""});
-  const [evidenceForm,setEvidenceForm]=useState({claim_id:"",title:"",institution:"",author:"",url:"",publication_date:"",excerpt:"",page_section:"",relation:"Contexto",notes:""});
-  const claimDefaults={transcription_id:"",segment_index:"",exact_quote:"",normalized_claim:"",speaker:"",status:"Não verificada",confidence:"",rationale:"",editorial_notes:""};
-  const evidenceDefaults={claim_id:"",title:"",institution:"",author:"",url:"",publication_date:"",excerpt:"",page_section:"",relation:"Contexto",notes:""};
+
   async function load() {
-    const [cr,er]=await Promise.all([fetch(API+"/api/sessions/"+sessionId+"/claims"),fetch(API+"/api/sessions/"+sessionId+"/evidence")]);
+    const [cr,er]=await Promise.all([
+      fetch(API+"/api/sessions/"+sessionId+"/claims"),
+      fetch(API+"/api/sessions/"+sessionId+"/evidence")
+    ]);
     if(!cr.ok||!er.ok)throw new Error("Não foi possível carregar afirmações e evidências.");
     const [cd,ed]=await Promise.all([cr.json(),er.json()]);
     setClaims(cd);setEvidence(ed);
   }
-  async function runInvestigation(silent=false,force=false){
+
+  async function runInvestigation(silent=false,force=false) {
     if(!groqConfigured||investigating)return;
     setInvestigating(true);setError("");
-    try{
+    try {
       const response=await fetch(API+"/api/sessions/"+sessionId+"/investigate"+(force?"?force=true":""),{method:"POST"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.detail||"A investigação automática não foi concluída.");
       await load();
-      if(!silent)setMessage("Investigação concluída: "+data.new_claims+" nova(s) afirmação(ões), "+data.researched_claims+" pesquisada(s), "+data.claims_without_results+" sem resultados e "+data.research_failures+" falha(s) de pesquisa.");
-    }catch(e){if(!silent)setError(e instanceof Error?e.message:"Erro na investigação automática.");}
-    finally{setInvestigating(false);}
+      if(!silent)setMessage("Atualização concluída: "+data.new_claims+" nova(s) afirmação(ões), "+data.researched_claims+" pesquisada(s), "+data.claims_without_results+" sem resultados e "+data.research_failures+" falha(s) de pesquisa.");
+    } catch(e) {
+      if(!silent)setError(e instanceof Error?e.message:"Erro na investigação automática.");
+    } finally {
+      setInvestigating(false);
+    }
   }
+
   useEffect(()=>{
     let active=true;
     setLoading(true);setError("");
-    load().then(()=>{if(active&&groqConfigured)void runInvestigation(true);})
+    load()
+      .then(()=>{if(active&&groqConfigured)void runInvestigation(true);})
       .catch(e=>{if(active)setError(e.message||"Erro ao carregar.");})
       .finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
   },[sessionId,groqConfigured]);
-  function editClaim(c:Claim){setEditingClaim(c.id);setClaimForm({transcription_id:c.transcription_id||"",segment_index:c.segment_index===null?"":String(c.segment_index),exact_quote:c.exact_quote,normalized_claim:c.normalized_claim,speaker:c.speaker,status:c.status,confidence:c.confidence,rationale:c.rationale,editorial_notes:c.editorial_notes});}
-  function editEvidence(e:Evidence){setEditingEvidence(e.id);setEvidenceForm({claim_id:e.claim_id||"",title:e.title,institution:e.institution,author:e.author,url:e.url,publication_date:e.publication_date,excerpt:e.excerpt,page_section:e.page_section,relation:e.relation,notes:e.notes});}
-  async function saveClaim(){
-    if(claimForm.normalized_claim.trim().length<3){setError("Escreva a afirmação que será investigada.");return;}
-    setBusy(true);setError("");setMessage("");
-    const payload={...claimForm,transcription_id:claimForm.transcription_id||null,segment_index:claimForm.segment_index.trim()?Number(claimForm.segment_index):null};
-    try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims"+(editingClaim?"/"+editingClaim:""),{method:editingClaim?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Não foi possível salvar.");await load();setClaimForm(claimDefaults);setEditingClaim("");setMessage("Afirmação salva. A investigação automática será atualizada.");if(groqConfigured)void runInvestigation(true);}
-    catch(e){setError(e instanceof Error?e.message:"Erro ao salvar.");}finally{setBusy(false);}
-  }
-  async function removeClaim(id:string){if(!window.confirm("Excluir esta afirmação? As fontes relacionadas serão mantidas na biblioteca, sem vínculo com ela."))return;setBusy(true);try{const r=await fetch(API+"/api/sessions/"+sessionId+"/claims/"+id,{method:"DELETE"});if(!r.ok)throw new Error("Não foi possível excluir a afirmação.");await load();}catch(e){setError(e instanceof Error?e.message:"Erro ao excluir.");}finally{setBusy(false);}}
-  async function importAiClaims(){
-    setBusy(true);setError("");let added=0;
-    try{
-      const existing=new Set(claims.map(c=>[c.transcription_id||"",c.segment_index??"",c.exact_quote].join("|")));
-      for(const t of transcriptions){for(const a of t.analysis?.analysis.alegacoes??[]){const key=[t.id,a.segmento_indice??"",a.citacao_exata||""].join("|");if(existing.has(key))continue;const normalized=a.alegacao_normalizada?.trim();if(!normalized)continue;
-        const r=await fetch(API+"/api/sessions/"+sessionId+"/claims",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({transcription_id:t.id,segment_index:typeof a.segmento_indice==="number"?a.segmento_indice:null,exact_quote:a.citacao_exata||"",normalized_claim:normalized,speaker:"",status:"Não verificada",confidence:"",rationale:a.motivo||"Sugerida pela análise automática; ainda precisa de apuração.",editorial_notes:"Importada da análise da IA. A sugestão não constitui confirmação."})});
-        if(!r.ok){const d=await r.json();throw new Error(d.detail||"Falha ao importar uma alegação.");}added++;existing.add(key);
-      }}
-      await load();setMessage(added?added+" afirmação(ões) importada(s) como não verificadas.":"Não há novas alegações para importar.");if(added&&groqConfigured)void runInvestigation(true);
-    }catch(e){setError(e instanceof Error?e.message:"Erro ao importar.");}finally{setBusy(false);}
-  }
-  async function saveEvidence(){
-    if(evidenceForm.title.trim().length<2){setError("Informe o título da fonte.");return;}
-    if(evidenceForm.url.trim()&&!/^https?:\/\//i.test(evidenceForm.url.trim())){setError("O endereço da fonte deve começar com http:// ou https://.");return;}
-    setBusy(true);setError("");setMessage("");
-    const payload={...evidenceForm,claim_id:evidenceForm.claim_id||null,accessed_at:new Date().toISOString().slice(0,10)};
-    try{const r=await fetch(API+"/api/sessions/"+sessionId+"/evidence"+(editingEvidence?"/"+editingEvidence:""),{method:editingEvidence?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Não foi possível salvar a fonte.");await load();setEvidenceForm(evidenceDefaults);setEditingEvidence("");setMessage("Fonte salva na biblioteca.");if(groqConfigured)void runInvestigation(true);}
-    catch(e){setError(e instanceof Error?e.message:"Erro ao salvar.");}finally{setBusy(false);}
-  }
-  async function removeEvidence(id:string){if(!window.confirm("Excluir esta evidência da biblioteca?"))return;setBusy(true);try{const r=await fetch(API+"/api/sessions/"+sessionId+"/evidence/"+id,{method:"DELETE"});if(!r.ok)throw new Error("Não foi possível excluir a evidência.");await load();if(groqConfigured)void runInvestigation(true);}catch(e){setError(e instanceof Error?e.message:"Erro ao excluir.");}finally{setBusy(false);}}
-  if(loading)return <Empty text="Carregando investigação e biblioteca…"/>;
+
+  if(loading)return <Empty text="Carregando afirmações, argumentos e evidências…"/>;
   const statusClass=(status:string)=>status==="Confirmada"?"confirmed":status==="Contradita"?"contradicted":status==="Divergente"?"divergent":status==="Opinião"?"opinion":"unverified";
+  const argumentsFound=transcriptions.flatMap(t=>(t.analysis?.analysis.argumentos??[]).map((a,i)=>({
+    key:t.id+"-"+i,
+    filename:t.filename,
+    argument:a.argumento||"Argumento não detalhado",
+    observation:a.observacao||"",
+    segments:a.segmento_indices??[]
+  })));
+
   return <div className="investigation-layout">
-    <div className="form-footer"><span>{investigating?"IA analisando materiais e pesquisando fontes externas…":groqConfigured?"Investigação automática ativada para transcrições e anotações desta sessão.":"Configure GROQ_API_KEY para ativar a investigação automática."}</span><button className="secondary-button" disabled={!groqConfigured||investigating||busy} onClick={()=>void runInvestigation(false,true)}>{investigating?"Investigando…":"Investigar agora"}</button></div>
-    <small className="editorial-disclaimer">As consultas geradas a partir das afirmações são enviadas a um mecanismo de busca externo. Os trechos encontrados são prévias de pesquisa: abra e confira cada página original antes de usar uma fonte. A classificação automática é preliminar e exige revisão editorial.</small>
+    <div className="form-footer">
+      <span>{investigating?"A IA está analisando as transcrições e pesquisando fontes externas…":groqConfigured?"Processamento automático ativado. Novas transcrições são analisadas e pesquisadas sem preenchimento manual.":"Configure GROQ_API_KEY no backend para ativar a análise e a pesquisa automáticas."}</span>
+      <button className="secondary-button" disabled={!groqConfigured||investigating} onClick={()=>void runInvestigation(false,true)}>{investigating?"Atualizando…":"Atualizar investigação"}</button>
+    </div>
+    <small className="editorial-disclaimer">As afirmações e os argumentos são extraídos automaticamente dos áudios. A IA pesquisa as afirmações verificáveis e registra as fontes encontradas na Biblioteca de Evidências. Argumentos são apresentados como raciocínios; suas premissas factuais são verificadas separadamente. As consultas são enviadas a um mecanismo de busca externo. Abra as fontes originais antes de utilizá-las. As classificações são preliminares e exigem revisão editorial.</small>
     {mode==="factcheck"?<>
-      <div className="form-section">
-        <div className="form-section-title"><ShieldCheck size={18}/><div><h3>{editingClaim?"Editar afirmação":"Nova afirmação para investigação"}</h3><p>Separe a citação literal da formulação normalizada. A classificação exige evidências e revisão humana.</p></div></div>
-        <div className="form-grid">
-          <label className="field wide"><span>Formulação da afirmação</span><textarea rows={3} value={claimForm.normalized_claim} onChange={e=>setClaimForm({...claimForm,normalized_claim:e.target.value})} placeholder="Escreva uma afirmação objetiva e verificável…"/></label>
-          <label className="field wide"><span>Citação exata, se houver</span><textarea rows={2} value={claimForm.exact_quote} onChange={e=>setClaimForm({...claimForm,exact_quote:e.target.value})} placeholder="Copie a fala original sem alterações."/></label>
-          <label className="field"><span>Transcrição relacionada</span><select value={claimForm.transcription_id} onChange={e=>setClaimForm({...claimForm,transcription_id:e.target.value})}><option value="">Sem vínculo com áudio</option>{transcriptions.map(t=><option key={t.id} value={t.id}>{t.filename}</option>)}</select></label>
-          <label className="field"><span>Índice do segmento</span><input type="number" min="0" value={claimForm.segment_index} onChange={e=>setClaimForm({...claimForm,segment_index:e.target.value})} placeholder="Opcional"/></label>
-          <Field label="Pessoa / delegação mencionada" value={claimForm.speaker} onChange={v=>setClaimForm({...claimForm,speaker:v})}/>
-          <label className="field"><span>Classificação editorial</span><select value={claimForm.status} onChange={e=>setClaimForm({...claimForm,status:e.target.value})}><option>Não verificada</option><option>Confirmada</option><option>Contradita</option><option>Divergente</option><option>Opinião</option></select></label>
-          <label className="field"><span>Confiança na apuração</span><select value={claimForm.confidence} onChange={e=>setClaimForm({...claimForm,confidence:e.target.value})}><option value="">Não definida</option><option>Baixa</option><option>Média</option><option>Alta</option></select></label>
-          <Field label="Fundamentação da classificação" value={claimForm.rationale} onChange={v=>setClaimForm({...claimForm,rationale:v})} multiline wide/>
-          <Field label="Observações editoriais" value={claimForm.editorial_notes} onChange={v=>setClaimForm({...claimForm,editorial_notes:v})} multiline wide/>
-        </div>
-        <div className="form-footer"><span>Ausência de evidência não significa que a afirmação seja falsa.</span><div className="button-row"><button className="secondary-button" disabled={busy} onClick={()=>{setClaimForm(claimDefaults);setEditingClaim("");}}>Limpar</button><button className="secondary-button" disabled={busy||claimForm.normalized_claim.trim().length<3} onClick={saveClaim}>{busy?"Salvando…":editingClaim?"Atualizar afirmação":"Salvar afirmação"}</button></div></div>
-        {transcriptions.some(t=>(t.analysis?.analysis.alegacoes??[]).length>0)&&<div className="form-footer import-claims"><span>Importa sugestões da análise sem classificá-las como verdadeiras.</span><button className="secondary-button" disabled={busy} onClick={importAiClaims}>Importar alegações da IA</button></div>}
-      </div>
-      <div className="section-heading"><h3>Afirmações registradas</h3><span>{claims.length} item(ns)</span></div>
-      {claims.length===0?<Empty text="Nenhuma afirmação registrada nesta sessão."/>:<div className="transcript-history">{claims.map(c=><article className="form-section claim-card" key={c.id}>
-        <div className="claim-card-head"><span className={"claim-status "+statusClass(c.status)}>{c.status}</span><span>{c.confidence?"Confiança: "+c.confidence:"Confiança não definida"}</span></div>
-        <div className="claim-meta"><span>Pesquisa: {c.research_status||"Pendente"}</span>{c.researched_at&&<span>Atualizada em {new Date(c.researched_at).toLocaleString("pt-BR")}</span>}</div>
-        {c.research_query&&<p className="claim-detail">Consulta: {c.research_query}</p>}
-        <h3>{c.normalized_claim}</h3>
-        {c.exact_quote&&<blockquote className="claim-quote">“{c.exact_quote}”</blockquote>}
-        <div className="claim-meta">{c.speaker&&<span>{c.speaker}</span>}{c.source_note_id&&<span>Origem: anotação de campo</span>}{c.transcription_id&&<span>{transcriptions.find(t=>t.id===c.transcription_id)?.filename||"Transcrição vinculada"}</span>}{typeof c.segment_index==="number"&&<span>Segmento {c.segment_index}</span>}</div>
-        {c.rationale&&<p className="claim-detail">{c.rationale}</p>}
-        {c.editorial_notes&&<p className="claim-detail">{c.editorial_notes}</p>}
-        <div className="note-actions"><span>{evidence.filter(e=>e.claim_id===c.id).length} evidência(s) vinculada(s)</span><div className="button-row"><button className="secondary-button" onClick={()=>{setEvidenceForm({...evidenceDefaults,claim_id:c.id});}}>Adicionar evidência</button><button className="secondary-button" onClick={()=>editClaim(c)}>Editar</button><button className="danger-button" disabled={busy} onClick={()=>removeClaim(c.id)}>Excluir</button></div></div>
-      </article>)}</div>}
+      <div className="section-heading"><h3>Argumentos identificados automaticamente</h3><span>{argumentsFound.length} item(ns)</span></div>
+      {argumentsFound.length===0
+        ?<Empty text="Nenhum argumento foi identificado nas análises de áudio desta sessão. Quando houver transcrições, a IA fará essa identificação automaticamente."/>
+        :<div className="transcript-history">{argumentsFound.map(a=><article className="form-section claim-card" key={a.key}>
+          <div className="claim-card-head"><span className="claim-status unverified">Argumento identificado</span><span>{a.filename}</span></div>
+          <h3>{a.argument}</h3>
+          {a.observation&&<p className="claim-detail">{a.observation}</p>}
+          {a.segments.length>0&&<div className="claim-meta"><span>Segmentos: {a.segments.join(", ")}</span></div>}
+          <small className="editorial-disclaimer">Identificação automática de estrutura argumentativa; não representa confirmação dos fatos mencionados.</small>
+        </article>)}</div>}
+      <div className="section-heading"><h3>Afirmações extraídas e pesquisadas automaticamente</h3><span>{claims.length} item(ns)</span></div>
+      {claims.length===0
+        ?<Empty text="Ainda não há afirmações identificadas. Ao enviar um áudio, a IA analisará a transcrição, extrairá afirmações verificáveis e iniciará a pesquisa automaticamente."/>
+        :<div className="transcript-history">{claims.map(c=><article className="form-section claim-card" key={c.id}>
+          <div className="claim-card-head"><span className={"claim-status "+statusClass(c.status)}>{c.status}</span><span>{c.confidence?"Confiança: "+c.confidence:"Confiança não definida"}</span></div>
+          <div className="claim-meta"><span>Pesquisa: {c.research_status||"Pendente"}</span>{c.researched_at&&<span>Atualizada em {new Date(c.researched_at).toLocaleString("pt-BR")}</span>}</div>
+          {c.research_query&&<p className="claim-detail">Consulta utilizada: {c.research_query}</p>}
+          <h3>{c.normalized_claim}</h3>
+          {c.exact_quote&&<blockquote className="claim-quote">“{c.exact_quote}”</blockquote>}
+          <div className="claim-meta">{c.speaker&&<span>{c.speaker}</span>}{c.source_note_id&&<span>Origem: anotação de campo</span>}{c.transcription_id&&<span>{transcriptions.find(t=>t.id===c.transcription_id)?.filename||"Transcrição vinculada"}</span>}{typeof c.segment_index==="number"&&<span>Segmento {c.segment_index}</span>}</div>
+          {c.rationale&&<p className="claim-detail">{c.rationale}</p>}
+          {c.editorial_notes&&<p className="claim-detail">{c.editorial_notes}</p>}
+          <div className="note-actions"><span>{evidence.filter(e=>e.claim_id===c.id).length} evidência(s) vinculada(s)</span></div>
+        </article>)}</div>}
     </>:<>
-      <div className="form-section">
-        <div className="form-section-title"><BookOpen size={18}/><div><h3>{editingEvidence?"Editar evidência":"Adicionar fonte à biblioteca"}</h3><p>Registre a origem, o trecho consultado e como ele se relaciona com a afirmação.</p></div></div>
-        <div className="form-grid">
-          <Field label="Título da fonte / documento" value={evidenceForm.title} onChange={v=>setEvidenceForm({...evidenceForm,title:v})} wide/>
-          <Field label="Instituição / veículo" value={evidenceForm.institution} onChange={v=>setEvidenceForm({...evidenceForm,institution:v})}/>
-          <Field label="Autor / responsável" value={evidenceForm.author} onChange={v=>setEvidenceForm({...evidenceForm,author:v})}/>
-          <Field label="URL da fonte" value={evidenceForm.url} onChange={v=>setEvidenceForm({...evidenceForm,url:v})} wide/>
-          <Field label="Data de publicação" value={evidenceForm.publication_date} onChange={v=>setEvidenceForm({...evidenceForm,publication_date:v})}/>
-          <Field label="Página / seção" value={evidenceForm.page_section} onChange={v=>setEvidenceForm({...evidenceForm,page_section:v})}/>
-          <label className="field"><span>Afirmação relacionada</span><select value={evidenceForm.claim_id} onChange={e=>setEvidenceForm({...evidenceForm,claim_id:e.target.value})}><option value="">Sem vínculo específico</option>{claims.map(c=><option key={c.id} value={c.id}>{c.normalized_claim.slice(0,100)}</option>)}</select></label>
-          <label className="field"><span>Relação com a afirmação</span><select value={evidenceForm.relation} onChange={e=>setEvidenceForm({...evidenceForm,relation:e.target.value})}><option>Contexto</option><option>A favor</option><option>Contrária</option><option>Neutra</option></select></label>
-          <Field label="Trecho relevante" value={evidenceForm.excerpt} onChange={v=>setEvidenceForm({...evidenceForm,excerpt:v})} multiline wide/>
-          <Field label="Notas de leitura / limitações" value={evidenceForm.notes} onChange={v=>setEvidenceForm({...evidenceForm,notes:v})} multiline wide/>
-        </div>
-        <div className="form-footer"><span>A biblioteca reúne fontes adicionadas manualmente e resultados da investigação automática. Confira sempre a página original.</span><div className="button-row"><button className="secondary-button" onClick={()=>{setEvidenceForm(evidenceDefaults);setEditingEvidence("");}}>Limpar</button><button className="secondary-button" disabled={busy||evidenceForm.title.trim().length<2} onClick={saveEvidence}>{busy?"Salvando…":editingEvidence?"Atualizar fonte":"Salvar fonte"}</button></div></div>
-      </div>
-      <div className="section-heading"><h3>Biblioteca desta sessão</h3><span>{evidence.length} fonte(s)</span></div>
-      {evidence.length===0?<Empty text="Nenhuma fonte foi adicionada a esta sessão."/>:<div className="transcript-history">{evidence.map(e=><article className="form-section evidence-card" key={e.id}>
-        <div className="evidence-head"><div><h3>{e.title}</h3><p>{[e.institution,e.author,e.publication_date].filter(Boolean).join(" · ")||"Dados bibliográficos incompletos"}</p></div><span className={"evidence-relation "+(e.relation==="A favor"?"supports":e.relation==="Contrária"?"opposes":"context")}>{e.relation}</span></div>
-        {e.url&&<a className="source-link" href={e.url} target="_blank" rel="noreferrer noopener">{e.url}</a>}
-        {e.excerpt&&<blockquote className="claim-quote">{e.excerpt}</blockquote>}
-        <div className="claim-meta">{e.page_section&&<span>{e.page_section}</span>}{e.accessed_at&&<span>Consultada em {e.accessed_at}</span>}{e.claim_id&&<span>Afirmação: {claims.find(c=>c.id===e.claim_id)?.normalized_claim||"Vínculo não disponível"}</span>}</div>
-        {e.notes&&<p className="claim-detail">{e.notes}</p>}
-        <div className="note-actions"><span>Registro bibliográfico salvo</span><div className="button-row"><button className="secondary-button" onClick={()=>editEvidence(e)}>Editar</button><button className="danger-button" disabled={busy} onClick={()=>removeEvidence(e.id)}>Excluir</button></div></div>
-      </article>)}</div>}
+      <div className="section-heading"><h3>Fontes encontradas automaticamente</h3><span>{evidence.length} fonte(s)</span></div>
+      {evidence.length===0
+        ?<Empty text="A biblioteca será preenchida automaticamente conforme a IA pesquisar as afirmações identificadas nos áudios."/>
+        :<div className="transcript-history">{evidence.map(e=><article className="form-section evidence-card" key={e.id}>
+          <div className="evidence-head"><div><h3>{e.title}</h3><p>{[e.institution,e.author,e.publication_date].filter(Boolean).join(" · ")||"Dados bibliográficos incompletos"}</p></div><span className={"evidence-relation "+(e.relation==="A favor"?"supports":e.relation==="Contrária"?"opposes":"context")}>{e.relation}</span></div>
+          {e.url&&<a className="source-link" href={e.url} target="_blank" rel="noreferrer noopener">{e.url}</a>}
+          {e.excerpt&&<blockquote className="claim-quote">{e.excerpt}</blockquote>}
+          <div className="claim-meta">{e.page_section&&<span>{e.page_section}</span>}{e.accessed_at&&<span>Consultada em {e.accessed_at}</span>}{e.claim_id&&<span>Afirmação: {claims.find(c=>c.id===e.claim_id)?.normalized_claim||"Vínculo não disponível"}</span>}</div>
+          {e.notes&&<p className="claim-detail">{e.notes}</p>}
+        </article>)}</div>}
     </>}
-    {error&&<p className="error-message">{error}</p>}{message&&<p className="helper-success">{message}</p>}
-    <p className="editorial-disclaimer">As classificações são registros editoriais, não decisões automáticas. Consulte a fonte original, registre limitações e revise a conclusão antes de publicar.</p>
+    {error&&<p className="error-message">{error}</p>}
+    {message&&<p className="helper-success">{message}</p>}
+    <p className="editorial-disclaimer">Nenhum formulário é necessário nestas abas. Os registros são gerados pelo processamento dos áudios. A ausência de resultados não significa que uma afirmação seja falsa; consulte as fontes originais e revise as classificações antes de publicar.</p>
   </div>;
 }
