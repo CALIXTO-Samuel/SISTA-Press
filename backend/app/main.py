@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import database
-from .groq_service import transcribe_audio
+from .groq_service import analyze_note, transcribe_audio
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -50,6 +50,12 @@ class ReportPayload(BaseModel):
     report: dict[str, Any]
 
 
+class NoteCreate(BaseModel):
+    author: str = Field(default="", max_length=120)
+    category: Literal["relato", "observacao", "percepcao", "duvida", "outro"] = "observacao"
+    content: str = Field(min_length=3, max_length=10000)
+
+
 @app.on_event("startup")
 def startup() -> None:
     database.initialize()
@@ -63,7 +69,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.2.0",
+    return {"app_name": "SISTA Press", "version": "0.3.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
@@ -136,3 +142,47 @@ async def transcription_file(
             raise HTTPException(status_code=404, detail="Sessão não encontrada.")
         result["saved_transcription_id"] = saved["id"]
     return result
+
+
+@app.get("/api/sessions/{session_id}/notes")
+def notes_list(session_id: str) -> list[dict[str, Any]]:
+    result = database.list_notes(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/notes")
+def notes_create(session_id: str, payload: NoteCreate) -> dict[str, Any]:
+    result = database.create_note(
+        session_id,
+        payload.author.strip(),
+        payload.category,
+        payload.content.strip(),
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/notes/{note_id}/analyze")
+def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
+    if not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
+    notes = database.list_notes(session_id)
+    if notes is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    note = next((item for item in notes if item["id"] == note_id), None)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Anotação não encontrada nesta sessão.")
+    try:
+        analysis = analyze_note(note["content"], note["category"], note["author"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Não foi possível analisar a anotação pela Groq. O texto original foi preservado.",
+        ) from exc
+    saved = database.save_note_analysis(note_id, analysis)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Anotação não encontrada.")
+    return saved
