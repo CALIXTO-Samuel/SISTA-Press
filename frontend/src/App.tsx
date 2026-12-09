@@ -294,7 +294,7 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
   }
   useEffect(()=>{
     let active=true;
-    setLoading(true);setError("");
+    setLoading(true);setError("");setNotes([]);
     fetch(`${API}/api/sessions/${sessionId}/notes`)
       .then(async response=>{if(!response.ok)throw new Error("Não foi possível carregar as anotações.");return response.json();})
       .then(data=>{if(active)setNotes(data);})
@@ -353,7 +353,7 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
           {note.ai_analysis.cuidados_editoriais?.length>0&&<><strong>Cuidados editoriais</strong><ul>{note.ai_analysis.cuidados_editoriais.map((item,i)=><li key={i}>{item}</li>)}</ul></>}
           <small>{note.ai_analysis.disclaimer} · Modelo: {note.ai_analysis.model}</small>
         </div>}
-        <div className="note-actions"><span>{note.ai_analysis?.resumo?"Análise salva":"Ainda não analisada"}</span><button className="secondary-button" disabled={!groqConfigured||analyzing===note.id} onClick={()=>analyzeNote(note.id)}>{analyzing===note.id?"Analisando…":note.ai_analysis?.resumo?"Analisar novamente":"Analisar com IA"}</button></div>
+        <div className="note-actions"><span>{note.ai_analysis?.resumo?"Análise salva":"Ainda não analisada"}</span><button className="secondary-button" disabled={!groqConfigured||analyzing!==""} onClick={()=>analyzeNote(note.id)}>{analyzing===note.id?"Analisando…":note.ai_analysis?.resumo?"Analisar novamente":"Analisar com IA"}</button></div>
       </article>)}
     </div>}
     {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no backend para habilitar a análise por IA. O salvamento das anotações funciona sem a Groq.</p>}
