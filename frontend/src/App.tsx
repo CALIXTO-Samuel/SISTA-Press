@@ -6,15 +6,16 @@ import {
 
 type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "factcheck" | "sources" | "report" | "notes";
 type Segment = { start: number; end: number; text: string };
-type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string };
-type Report = { title: string; event: string; date: string; location: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; decisions: string; journalistNotes: string };
+type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
+type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
+type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string };
 type Session = { id: string; title: string; event: string; created_at: string; updated_at: string; transcription_count?: number; report?: Report; transcriptions?: Transcript[] };
 
 const API = "http://127.0.0.1:8000";
 const emptyReport: Report = {
   title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "",
-  sessionType: "", committee: "", topic: "", agenda: "", objective: "", context: "",
-  participants: "", keyEvents: "", decisions: "", journalistNotes: "",
+  startTime: "", endTime: "", sessionType: "", committee: "", topic: "", agenda: "", objective: "", context: "",
+  participants: "", keyEvents: "", questions: "", answers: "", decisions: "", timeline: "", journalistNotes: "", editorialStatus: "em preparação",
 };
 const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Painel", icon: LayoutDashboard },
@@ -237,10 +238,11 @@ function App() {
           {tab === "report" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados editoriais associados à sessão selecionada.</p></div><span className="autosave">{saved==="saving"?"Salvando…":saved==="error"?"Falha ao salvar":"Salvo no SQLite"}</span></div>
             <div className="form-section"><div className="form-section-title"><FileText size={18}/><div><h3>Identificação</h3><p>Informações gerais da cobertura.</p></div></div><div className="form-grid">
-              <Field label="Título do relatório" value={report.title} onChange={v=>setReport({...report,title:v})} wide/><Field label="Evento" value={report.event} onChange={v=>setReport({...report,event:v})}/><Field label="Data" type="date" value={report.date} onChange={v=>setReport({...report,date:v})}/><Field label="Local" value={report.location} onChange={v=>setReport({...report,location:v})}/><Field label="Tipo de sessão" value={report.sessionType} onChange={v=>setReport({...report,sessionType:v})}/><Field label="Comissão / tribunal" value={report.committee} onChange={v=>setReport({...report,committee:v})}/><Field label="Tema central" value={report.topic} onChange={v=>setReport({...report,topic:v})} wide/><Field label="Pauta" value={report.agenda} onChange={v=>setReport({...report,agenda:v})} multiline/><Field label="Objetivo da sessão" value={report.objective} onChange={v=>setReport({...report,objective:v})} multiline/><Field label="Contexto histórico e institucional" value={report.context} onChange={v=>setReport({...report,context:v})} multiline wide/><Field label="Participantes, delegações e representantes" value={report.participants} onChange={v=>setReport({...report,participants:v})} multiline wide/><Field label="Principais acontecimentos" value={report.keyEvents} onChange={v=>setReport({...report,keyEvents:v})} multiline wide/><Field label="Decisões e encaminhamentos" value={report.decisions} onChange={v=>setReport({...report,decisions:v})} multiline wide/><Field label="Observações do jornalista" value={report.journalistNotes} onChange={v=>setReport({...report,journalistNotes:v})} multiline wide/>
+              <Field label="Título do relatório" value={report.title} onChange={v=>setReport({...report,title:v})} wide/><Field label="Evento" value={report.event} onChange={v=>setReport({...report,event:v})}/><Field label="Data" type="date" value={report.date} onChange={v=>setReport({...report,date:v})}/><Field label="Local" value={report.location} onChange={v=>setReport({...report,location:v})}/><Field label="Horário de início" type="time" value={report.startTime} onChange={v=>setReport({...report,startTime:v})}/><Field label="Horário de encerramento" type="time" value={report.endTime} onChange={v=>setReport({...report,endTime:v})}/><Field label="Tipo de sessão" value={report.sessionType} onChange={v=>setReport({...report,sessionType:v})}/><Field label="Comissão / tribunal" value={report.committee} onChange={v=>setReport({...report,committee:v})}/><Field label="Tema central" value={report.topic} onChange={v=>setReport({...report,topic:v})} wide/><Field label="Pauta" value={report.agenda} onChange={v=>setReport({...report,agenda:v})} multiline/><Field label="Objetivo da sessão" value={report.objective} onChange={v=>setReport({...report,objective:v})} multiline/><Field label="Contexto histórico e institucional" value={report.context} onChange={v=>setReport({...report,context:v})} multiline wide/><Field label="Participantes, delegações e representantes" value={report.participants} onChange={v=>setReport({...report,participants:v})} multiline wide/><Field label="Principais acontecimentos" value={report.keyEvents} onChange={v=>setReport({...report,keyEvents:v})} multiline wide/><Field label="Perguntas levantadas" value={report.questions} onChange={v=>setReport({...report,questions:v})} multiline/><Field label="Respostas relevantes" value={report.answers} onChange={v=>setReport({...report,answers:v})} multiline/><Field label="Decisões e encaminhamentos" value={report.decisions} onChange={v=>setReport({...report,decisions:v})} multiline wide/><Field label="Cronologia dos acontecimentos" value={report.timeline} onChange={v=>setReport({...report,timeline:v})} multiline wide/><Field label="Observações do jornalista" value={report.journalistNotes} onChange={v=>setReport({...report,journalistNotes:v})} multiline wide/><label className="field"><span>Situação editorial</span><select value={report.editorialStatus} onChange={e=>setReport({...report,editorialStatus:e.target.value})}><option value="em preparação">Em preparação</option><option value="em revisão">Em revisão</option><option value="finalizado">Finalizado</option></select></label>
             </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div>
           </section>}
-          {["analysis","factcheck","sources"].includes(tab)&&<section className="content"><div className="coming-panel"><div className="coming-icon"><ListChecks size={24}/></div><h2>{activeLabel}</h2><p>Este módulo será conectado às transcrições e aos registros persistentes na próxima etapa.</p><div className="coming-note"><CircleHelp size={17}/> Nenhuma análise, fonte ou classificação fictícia será apresentada como dado real.</div></div></section>}
+          {tab==="analysis"&&<section className="content narrow"><div className="welcome-row"><div><h2>Análise da IA</h2><p>Análises editoriais vinculadas às transcrições e aos trechos originais. O texto literal nunca é substituído.</p></div></div>{currentSession?<TranscriptionAnalysisPanel sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para analisar as transcrições."/>}</section>}
+          {["factcheck","sources"].includes(tab)&&<section className="content"><div className="coming-panel"><div className="coming-icon"><ListChecks size={24}/></div><h2>{activeLabel}</h2><p>Este módulo ainda não realiza pesquisas externas nem classificações. A checagem de fatos e a biblioteca de fontes serão implementadas na próxima etapa.</p><div className="coming-note"><CircleHelp size={17}/> A análise da IA identifica alegações que merecem investigação, mas não as confirma nem as contradiz automaticamente.</div></div></section>}
         </>}
       </main>
     </div>
@@ -354,5 +356,44 @@ function NotesPanel({sessionId,groqConfigured}:{sessionId:string;groqConfigured:
       </article>)}
     </div>}
     {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no backend para habilitar a análise por IA. O salvamento das anotações funciona sem a Groq.</p>}
+  </>;
+}
+
+function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onUpdated}:{sessionId:string;transcriptions:Transcript[];groqConfigured:boolean;onUpdated:()=>Promise<void>}) {
+  const [busy,setBusy]=useState("");
+  const [error,setError]=useState("");
+  async function analyze(id:string) {
+    setBusy(id);setError("");
+    try {
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/transcriptions/"+id+"/analyze",{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível analisar a transcrição.");
+      await onUpdated();
+    } catch(err) {setError(err instanceof Error?err.message:"Erro durante a análise.");}
+    finally {setBusy("");}
+  }
+  if(transcriptions.length===0)return <Empty text="Ainda não há transcrições nesta sessão. Grave ou importe um áudio primeiro."/>;
+  return <>
+    {transcriptions.map(item=>{
+      const a=item.analysis?.analysis;
+      return <article className="form-section" key={item.id}>
+        <div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.segments?.length??0} segmento(s)</p></div></div>
+        {a?<div className="note-analysis">
+          <div className="note-analysis-head"><strong>Resumo editorial</strong><span className="relevance medium">Análise automática</span></div>
+          <p>{a.resumo||"A IA não produziu um resumo."}</p>
+          {(a.temas??[]).length>0&&<><strong>Temas identificados</strong><ul>{a.temas?.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+          {(a.argumentos??[]).length>0&&<><strong>Argumentos apresentados</strong><ul>{a.argumentos?.map((x,i)=><li key={i}><b>{x.argumento}</b>{x.observacao?" — "+x.observacao:""}{x.segmento_indices?.length?" (segmentos: "+x.segmento_indices.join(", ")+")":""}</li>)}</ul></>}
+          {(a.perguntas_respostas??[]).length>0&&<><strong>Perguntas e respostas</strong><ul>{a.perguntas_respostas?.map((x,i)=><li key={i}><b>Pergunta:</b> {x.pergunta||"Não identificada"} <b>Resposta:</b> {x.resposta||"Não identificada"}</li>)}</ul></>}
+          {(a.alegacoes??[]).length>0&&<><strong>Alegações que merecem verificação</strong><ul>{a.alegacoes?.map((x,i)=><li key={i}>{x.citacao_exata&&<blockquote>“{x.citacao_exata}”</blockquote>}<b>Formulação para investigação:</b> {x.alegacao_normalizada||"Não normalizada"}{x.motivo?" — "+x.motivo:""}{typeof x.segmento_indice==="number"?" (segmento "+x.segmento_indice+")":""}</li>)}</ul></>}
+          {(a.contradicoes_internas??[]).length>0&&<><strong>Possíveis contradições internas</strong><ul>{a.contradicoes_internas?.map((x,i)=><li key={i}>{x.descricao}</li>)}</ul></>}
+          {(a.pontos_editoriais??[]).length>0&&<><strong>Pontos editoriais</strong><ul>{a.pontos_editoriais?.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+          {(a.limitacoes??[]).length>0&&<><strong>Limitações da análise</strong><ul>{a.limitacoes?.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+          <small>{a.disclaimer} · Modelo: {a.model} · Análise salva em {item.analysis?.updated_at?new Date(item.analysis.updated_at).toLocaleString("pt-BR"):""}</small>
+        </div>:<div className="coming-note"><CircleHelp size={16}/> Esta transcrição ainda não foi analisada.</div>}
+        <div className="note-actions"><span>{a?"Análise persistida no SQLite":"A transcrição original permanece preservada"}</span><button className="secondary-button" disabled={!groqConfigured||busy!==""} onClick={()=>analyze(item.id)}>{busy===item.id?"Analisando…":a?"Analisar novamente":"Analisar com IA"}</button></div>
+      </article>;
+    })}
+    {error&&<p className="error-message">{error}</p>}
+    {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no backend para habilitar a análise.</p>}
   </>;
 }
