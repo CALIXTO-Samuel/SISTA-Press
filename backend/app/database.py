@@ -118,6 +118,16 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     for item in transcripts:
         transcript = dict(item)
         transcript["segments"] = json.loads(transcript.pop("segments_json") or "[]")
+        analysis_row = db.execute(
+            "SELECT * FROM transcription_analyses WHERE transcription_id=?",
+            (transcript["id"],),
+        ).fetchone()
+        if analysis_row:
+            analysis_item = dict(analysis_row)
+            analysis_item["analysis"] = json.loads(analysis_item.pop("analysis_json") or "{}")
+            transcript["analysis"] = analysis_item
+        else:
+            transcript["analysis"] = None
         result["transcriptions"].append(transcript)
     return result
 
