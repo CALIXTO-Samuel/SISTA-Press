@@ -48,7 +48,7 @@ def transcribe_audio(
 
 
 
-def analyze_note(content: str, category: str, author: str) -> dict[str, Any]:
+def analyze_note(content: str, category: str) -> dict[str, Any]:
     """Analisa uma anotação sem alterar nem substituir o texto original."""
     import json
 
@@ -82,7 +82,7 @@ def analyze_note(content: str, category: str, author: str) -> dict[str, Any]:
             {
                 "role": "user",
                 "content": json.dumps(
-                    {"categoria_informada": category, "autor": author, "anotacao_original": content},
+                    {"categoria_informada": category, "anotacao_original": content},
                     ensure_ascii=False,
                 ),
             },
