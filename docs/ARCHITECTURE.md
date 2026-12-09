@@ -10,7 +10,7 @@
 ## Persistência atual
 A camada `backend/app/database.py` inicializa as tabelas SQLite no início do servidor:
 - `sessions`: identificação, datas e relatório estruturado em JSON.
-- `transcriptions`: arquivo de origem, modelo, idioma, duração, texto literal, segmentos e data de criação.\n- `notes`: autor, categoria, conteúdo original, análise estruturada da IA e datas.
+- `transcriptions`: arquivo de origem, modelo, idioma, duração, texto literal, segmentos e data de criação.\n- `notes`: categoria, conteúdo original, análise estruturada da IA e datas.
 
 Rotas principais:
 - `GET /api/sessions`
