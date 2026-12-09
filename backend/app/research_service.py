@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import socket
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
+import requests
+from bs4 import BeautifulSoup
 from ddgs import DDGS
 from groq import Groq
 
@@ -167,9 +171,72 @@ def _extract_note_claims_from_note(note: dict[str, Any]) -> list[dict[str, Any]]
     return _extract_note_claims_from_text(note.get("content", ""), note.get("category", "observacao"))
 
 
+def _is_public_http_url(url: str) -> bool:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        return False
+    try:
+        addresses = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except OSError:
+        return False
+    for address in addresses:
+        try:
+            if not ipaddress.ip_address(address[4][0]).is_global:
+                return False
+        except ValueError:
+            return False
+    return bool(addresses)
+
+
+def _fetch_page_text(url: str) -> str:
+    current = url
+    headers = {"User-Agent": "SISTA-Press/0.8 (+local journalism research)"}
+    for _ in range(4):
+        if not _is_public_http_url(current):
+            return ""
+        response = None
+        try:
+            response = requests.get(
+                current, headers=headers, timeout=(3, 6),
+                allow_redirects=False, stream=True,
+            )
+            if response.status_code in {301, 302, 303, 307, 308}:
+                location = response.headers.get("Location")
+                if not location:
+                    return ""
+                current = urljoin(current, location)
+                continue
+            if response.status_code != 200:
+                return ""
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+                return ""
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in response.iter_content(chunk_size=8192):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > 1_000_000:
+                    break
+                chunks.append(chunk)
+            html = b"".join(chunks)
+            soup = BeautifulSoup(html, "html.parser")
+            for element in soup(["script", "style", "nav", "footer", "header", "aside", "noscript", "svg"]):
+                element.decompose()
+            main = soup.find("main") or soup.find("article") or soup.body or soup
+            return " ".join(main.stripped_strings)[:6000]
+        except requests.RequestException:
+            return ""
+        finally:
+            if response is not None:
+                response.close()
+    return ""
+
+
 def _search_web(query: str) -> list[dict[str, str]]:
     with DDGS() as search:
-        raw = list(search.text(query, region="br-pt", safesearch="moderate", max_results=6))
+        raw = list(search.text(query, region="br-pt", safesearch="moderate", max_results=5))
     results: list[dict[str, str]] = []
     seen: set[str] = set()
     for item in raw:
@@ -182,10 +249,13 @@ def _search_web(query: str) -> list[dict[str, str]]:
         snippet = str(item.get("body") or item.get("snippet") or "").strip()[:3000]
         if not title or not snippet:
             continue
+        page_text = _fetch_page_text(url) if len(results) < 3 else ""
         results.append({
             "title": title,
             "url": url[:2000],
             "snippet": snippet,
+            "page_text": page_text,
+            "page_fetched": bool(page_text),
             "domain": parsed.netloc[:300],
         })
     return results
@@ -202,10 +272,10 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
                 "role": "system",
                 "content": (
                     "Você é um verificador jornalístico. Avalie somente a afirmação e os resultados de busca fornecidos. "
-                    "Resultados de busca são pistas, não substituem a leitura das páginas originais. "
+                    "Dê prioridade ao conteúdo integral recuperado das páginas; snippets de busca são apenas pistas. "
                     "Não invente conteúdo, não presuma que título ou snippet prova a afirmação e não confunda ausência de resultado com falsidade. "
-                    "Classifique como Confirmada apenas quando pelo menos duas fontes independentes e confiáveis sustentarem diretamente a afirmação. "
-                    "Classifique como Contradita apenas quando pelo menos duas fontes independentes e confiáveis a refutarem diretamente. "
+                    "Classifique como Confirmada apenas quando pelo menos duas fontes independentes e confiáveis, com conteúdo de página consultado, sustentarem diretamente a afirmação. "
+                    "Classifique como Contradita apenas quando pelo menos duas fontes independentes e confiáveis, com conteúdo de página consultado, a refutarem diretamente. "
                     "Use Divergente quando fontes relevantes apresentarem informações incompatíveis. "
                     "Use Não verificada quando as fontes forem insuficientes, indiretas, frágeis ou inconclusivas. "
                     "Use Opinião somente se o conteúdo não puder ser verificado objetivamente. "
@@ -218,7 +288,15 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
             {
                 "role": "user",
                 "content": json.dumps(
-                    {"afirmacao": claim.get("normalized_claim"), "fontes_encontradas": sources},
+                    {"afirmacao": claim.get("normalized_claim"), "fontes_encontradas": [
+                        {
+                            "titulo": item.get("title"),
+                            "url": item.get("url"),
+                            "dominio": item.get("domain"),
+                            "conteudo_da_pagina": item.get("page_text") or item.get("snippet"),
+                            "pagina_consultada": bool(item.get("page_fetched")),
+                        } for item in sources
+                    ]},
                     ensure_ascii=False,
                 ),
             },
@@ -234,11 +312,13 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
     relations = result.get("relacoes", [])
     if not isinstance(relations, list):
         relations = []
-    # Conservative guard: snippets alone cannot justify a definitive label.
-    if status in {"Confirmada", "Contradita"} and len(sources) < 2:
-        status = "Não verificada"
-        confidence = "Baixa"
-    if status == "Divergente" and len(sources) < 2:
+    # Conservative guard: require page content from at least two independent domains.
+    verified_domains = {
+        urlparse(item.get("url", "")).netloc.lower().removeprefix("www.")
+        for item in sources
+        if item.get("page_fetched") and item.get("url")
+    }
+    if status in {"Confirmada", "Contradita", "Divergente"} and len(verified_domains) < 2:
         status = "Não verificada"
         confidence = "Baixa"
     return {
@@ -328,10 +408,14 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
             "url": source["url"],
             "publication_date": "",
             "accessed_at": accessed,
-            "excerpt": source["snippet"],
+            "excerpt": source.get("page_text") or source["snippet"],
             "page_section": "",
             "relation": relation,
-            "notes": "Resultado de pesquisa automática. O trecho é um resumo do mecanismo de busca, não uma citação verificada da página. Abra a fonte original antes de utilizá-la editorialmente.",
+            "notes": (
+                "Conteúdo da página recuperado automaticamente. Confira a página original antes de citar."
+                if source.get("page_fetched") else
+                "Apenas snippet do mecanismo de busca; o conteúdo da página não foi recuperado. Abra a fonte original antes de utilizar."
+            ),
         })
     database.update_claim_research(
         claim["id"], "Concluída", query, database.now(),
