@@ -8,8 +8,9 @@ type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "cons
 type Segment = { start: number; end: number; text: string };
 type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
+type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
 type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
-type Session = { id: string; title: string; event: string; created_at: string; updated_at: string; transcription_count?: number; report?: Report; transcriptions?: Transcript[] };
+type Session = { id: string; title: string; event: string; created_at: string; updated_at: string; transcription_count?: number; report?: Report; transcriptions?: Transcript[]; audio_files?: AudioFile[] };
 
 const API = "http://127.0.0.1:8000";
 const emptyReport: Report = {
@@ -55,6 +56,8 @@ function App() {
   const [recordingConsent, setRecordingConsent] = useState(false);
   const [recordingError, setRecordingError] = useState("");
   const [recordingReady, setRecordingReady] = useState(false);
+  const [deletingAudioId, setDeletingAudioId] = useState("");
+  const [audioDeleteError, setAudioDeleteError] = useState("");
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -170,6 +173,29 @@ function App() {
     }
   }
 
+  async function deleteAudio(audioId: string, filename: string) {
+    if (!currentSession) return;
+    const confirmed = window.confirm(
+      `Excluir “${filename}” do SISTA Press? A transcrição, os segmentos, a análise da IA e o texto consolidado relacionado também serão apagados. O arquivo baixado no Mac permanecerá intacto.`
+    );
+    if (!confirmed) return;
+    setDeletingAudioId(audioId); setAudioDeleteError("");
+    try {
+      const response = await fetch(`${API}/api/sessions/${currentSession.id}/audio/${audioId}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Não foi possível excluir o áudio.");
+      if (transcription?.saved_transcription_id && currentSession.transcriptions?.some(item => item.id === transcription.saved_transcription_id)) {
+        setTranscription(null);
+      }
+      await loadSession(currentSession.id);
+      await refreshSessions();
+    } catch (error) {
+      setAudioDeleteError(error instanceof Error ? error.message : "Erro ao excluir o áudio.");
+    } finally {
+      setDeletingAudioId("");
+    }
+  }
+
   async function transcribe() {
     if (!audioFile || !currentSession) return;
     setTranscribing(true); setTranscriptionError(""); setTranscription(null);
@@ -232,6 +258,16 @@ function App() {
               {recordingReady&&<p className="helper-success">Arquivo baixado e selecionado abaixo para transcrição.</p>}{recordingError&&<p className="error-message">{recordingError}</p>}
             </div>
             <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 24 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className="error-message">{transcriptionError}</p>}</div>
+            <div className="form-section">
+              <div className="form-section-title"><FolderOpen size={18}/><div><h3>Áudios salvos nesta sessão</h3><p>Arquivos mantidos na pasta local do SISTA Press. Excluir aqui remove também todos os dados derivados daquele áudio.</p></div></div>
+              {(currentSession?.audio_files ?? []).length === 0
+                ? <p className="helper-warning">Nenhum áudio armazenado no sistema nesta sessão.</p>
+                : <div className="transcript-history">{(currentSession?.audio_files ?? []).map(audio => <article className="audio-file-row" key={audio.id}>
+                    <div><strong>{audio.filename}</strong><small>{(audio.size_bytes / 1024 / 1024).toFixed(2)} MiB · {new Date(audio.created_at).toLocaleString("pt-BR")}</small></div>
+                    <button className="danger-button" disabled={deletingAudioId !== ""} onClick={() => deleteAudio(audio.id, audio.filename)}>{deletingAudioId === audio.id ? "Excluindo…" : "Excluir áudio e dados"}</button>
+                  </article>)}</div>}
+              {audioDeleteError && <p className="error-message">{audioDeleteError}</p>}
+            </div>
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.length>0&&<div className="segment-list">{transcription.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
           {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.length>0&&<div className="segment-list">{item.segments.map((segment,index)=><div className="segment-row" key={index}><time>{formatTime(segment.start)}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
