@@ -4,7 +4,7 @@
 Ferramenta pessoal para apoiar a cobertura jornalística do SISTA IV, desde a captação de áudio até a organização de informações e preparação de relatórios.
 
 ## Estado de implementação
-A versão 0.3.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, relatórios, transcrição de arquivos via Groq e uma área persistente de anotações com análise editorial pela IA. Transcrição progressiva, análise das falas, pesquisa de fontes, checagem automatizada e PDF final ainda estão pendentes.
+A versão 0.4.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, formulário de informações do relatório, transcrição de arquivos via Groq, análise editorial de transcrições e anotações persistida separadamente. Pesquisa externa de fontes, checagem factual e PDF final ainda estão pendentes.
 
 ## Navegação
 1. Painel
@@ -48,7 +48,7 @@ A classificação é provisória e acompanhada por justificativa, confiança cal
 - Histórico de mudanças e revisão editorial.
 
 ## Informações do relatório
-Campos estruturados: título, evento, data, local, horários, comissão/tribunal, tipo de sessão, tema, pauta, contexto, objetivo, participantes/delegações, principais acontecimentos, perguntas, respostas, decisões, cronologia, observações do jornalista, resumo assistido por IA, fontes utilizadas, autoria e estado editorial. Salvamento automático e edição manual.
+Campos estruturados: título, evento, data, local, horários de início e encerramento, comissão/tribunal, tipo de sessão, tema, pauta, contexto histórico e institucional, objetivo, participantes/delegações, principais acontecimentos, perguntas, respostas, decisões, cronologia, observações do jornalista e situação editorial. Não há campo de instituição organizadora nem campo de autor nas anotações. Salvamento automático e edição manual.
 
 ## Fluxo de áudio planejado
 - Seleção explícita do microfone.
@@ -60,7 +60,7 @@ Campos estruturados: título, evento, data, local, horários, comissão/tribunal
 - Análise acionada após trechos estabilizarem, com atualização quando a transcrição for corrigida.
 - Importação de gravação já existente.
 
-A versão atual permite importar arquivos e gravar pelo microfone no navegador. A gravação é finalizada no navegador, baixada no computador e depois pode ser enviada manualmente à Groq. Ainda não há envio segmentado nem transcrição progressiva durante a fala; não anunciar suporte a transcrição ao vivo.
+A versão atual permite importar arquivos e gravar pelo microfone no navegador. A gravação é finalizada no navegador, baixada no computador e depois pode ser enviada manualmente à Groq. Após salvar uma transcrição, a aba Análise da IA permite solicitar uma análise estruturada, armazenada no SQLite e recuperada ao reabrir a sessão. Ainda não há envio segmentado nem transcrição progressiva durante a fala; não anunciar suporte a transcrição ao vivo.
 
 ## Privacidade e integridade
 - Obter autorização da organização e informar participantes conforme as regras aplicáveis.
@@ -80,3 +80,7 @@ A versão atual permite importar arquivos e gravar pelo microfone no navegador. 
 - A análise não confirma a veracidade do relato e não realiza pesquisa externa. A ausência de confirmação deve ser tratada como ponto a investigar, nunca como prova de falsidade.
 - O voluntário pode registrar uma percepção sem que ela seja apresentada como fato.
 - A análise é opcional; o registro funciona mesmo sem a chave Groq.
+
+
+## Análise de transcrições — versão 0.4.0
+A análise é solicitada por transcrição na aba Análise da IA. O resultado contém resumo, temas, argumentos, perguntas e respostas, alegações que merecem investigação, possíveis contradições internas, pontos editoriais e limitações. A análise permanece vinculada à transcrição original e é persistida em tabela própria. Alegações identificadas não são classificadas como verdadeiras ou falsas nessa etapa: a pesquisa de fontes e a checagem factual são módulos posteriores.
