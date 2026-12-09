@@ -85,6 +85,27 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(loaded_notes[0]["ai_analysis"], {})
         self.assertNotIn("consolidated_text", loaded["report"])
 
+    def test_edit_and_delete_note_clear_analysis_and_stale_consolidated_text(self):
+        session = database.create_session("Sessão com edição", "SISTA IV")
+        session_id = session["id"]
+        note = database.create_note(session_id, "relato", "Texto original da anotação.")
+        database.save_note_analysis(note["id"], {"resumo": "Análise antiga."})
+        database.save_consolidated_text(session_id, "Rascunho que contém a anotação antiga.")
+
+        updated = database.update_note(session_id, note["id"], "observacao", "Texto corrigido da anotação.")
+        self.assertEqual(updated["content"], "Texto corrigido da anotação.")
+        self.assertEqual(updated["category"], "observacao")
+        self.assertEqual(updated["ai_analysis"], {})
+        self.assertEqual(updated["analysis_status"], "pending")
+        self.assertNotIn("consolidated_text", database.get_session(session_id)["report"])
+
+        database.save_note_analysis(note["id"], {"resumo": "Nova análise."})
+        database.save_consolidated_text(session_id, "Novo rascunho.")
+        self.assertTrue(database.delete_note(session_id, note["id"]))
+        self.assertEqual(database.list_notes(session_id), [])
+        self.assertNotIn("consolidated_text", database.get_session(session_id)["report"])
+        self.assertFalse(database.delete_note(session_id, note["id"]))
+
     def test_missing_session_returns_none(self):
         self.assertIsNone(database.get_session("missing"))
         self.assertIsNone(database.save_transcription("missing", "x.wav", {"text": "x"}))
