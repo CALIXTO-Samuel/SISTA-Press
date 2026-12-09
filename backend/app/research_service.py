@@ -281,8 +281,10 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
                     "Use Opinião somente se o conteúdo não puder ser verificado objetivamente. "
                     "Uma única fonte, um snippet isolado ou falta de resultados nunca bastam para Confirmada ou Contradita. "
                     "Indique a relação de cada fonte como A favor, Contrária, Contexto ou Neutra. "
+                    "Em cada relação, inclua trecho_relevante copiado literalmente do conteúdo da página quando houver; "
+                    "não invente nem reescreva trechos. "
                     "Responda somente JSON com status, confianca (Baixa, Média ou Alta), justificativa e relacoes "
-                    "(lista de objetos com indice e relacao)."
+                    "(lista de objetos com indice, relacao e trecho_relevante)."
                 ),
             },
             {
@@ -362,6 +364,8 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
             "title": item.get("title") or parsed.netloc or "Fonte cadastrada",
             "url": item.get("url") or "",
             "snippet": item.get("excerpt") or item.get("notes") or "",
+            "page_text": item.get("excerpt") or "",
+            "page_fetched": bool(item.get("excerpt")) and "snippet do mecanismo de busca" not in str(item.get("notes") or "").lower(),
             "domain": item.get("institution") or parsed.netloc or "Fonte cadastrada",
         })
 
@@ -393,6 +397,11 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
         for item in assessment.get("relations", [])
         if isinstance(item, dict) and isinstance(item.get("indice"), int)
     }
+    excerpt_by_index = {
+        item.get("indice"): item.get("trecho_relevante")
+        for item in assessment.get("relations", [])
+        if isinstance(item, dict) and isinstance(item.get("indice"), int)
+    }
     accessed = datetime.now(timezone.utc).date().isoformat()
     for index, source in enumerate(sources):
         if not source.get("url") or source["url"] in existing_urls:
@@ -408,7 +417,12 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
             "url": source["url"],
             "publication_date": "",
             "accessed_at": accessed,
-            "excerpt": source.get("page_text") or source["snippet"],
+            "excerpt": (
+                excerpt_by_index.get(index)
+                if isinstance(excerpt_by_index.get(index), str)
+                and excerpt_by_index.get(index) in (source.get("page_text") or source["snippet"])
+                else source["snippet"]
+            ),
             "page_section": "",
             "relation": relation,
             "notes": (
