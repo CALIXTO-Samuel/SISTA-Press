@@ -284,7 +284,7 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
                     "Em cada relação, inclua trecho_relevante copiado literalmente do conteúdo da página quando houver; "
                     "não invente nem reescreva trechos. "
                     "Responda somente JSON com status, confianca (Baixa, Média ou Alta), justificativa e relacoes "
-                    "(lista de objetos com indice, relacao e trecho_relevante)."
+                    "(lista de objetos com indice zero-based, relacao e trecho_relevante)."
                 ),
             },
             {
