@@ -294,6 +294,11 @@ def delete_transcription(session_id: str, transcription_id: str) -> bool:
             stored_path = Path(audio["storage_path"]).resolve()
             if _audio_directory().resolve() not in stored_path.parents:
                 raise RuntimeError("Caminho de áudio inválido; exclusão cancelada.")
+        db.execute(
+            "DELETE FROM evidence WHERE claim_id IN (SELECT id FROM claims WHERE transcription_id=?)",
+            (transcription_id,),
+        )
+        db.execute("DELETE FROM claims WHERE transcription_id=? AND session_id=?", (transcription_id, session_id))
         cursor = db.execute(
             "DELETE FROM transcriptions WHERE id=? AND session_id=?",
             (transcription_id, session_id),
@@ -318,6 +323,14 @@ def delete_audio_file(session_id: str, audio_id: str) -> bool:
         audio_root = _audio_directory().resolve()
         if audio_root not in stored_path.parents:
             raise RuntimeError("Caminho de áudio inválido; exclusão cancelada.")
+        db.execute(
+            "DELETE FROM evidence WHERE claim_id IN (SELECT id FROM claims WHERE transcription_id=?)",
+            (row["transcription_id"],),
+        )
+        db.execute(
+            "DELETE FROM claims WHERE transcription_id=? AND session_id=?",
+            (row["transcription_id"], session_id),
+        )
         db.execute("DELETE FROM transcriptions WHERE id=?", (row["transcription_id"],))
         _invalidate_consolidated_text(db, session_id)
     stored_path.unlink(missing_ok=True)
@@ -552,7 +565,12 @@ def update_claim(session_id: str, claim_id: str, data: dict[str, Any]) -> dict[s
     timestamp = now()
     with connect() as db:
         transcription_id = data.get("transcription_id") or None
-        source_note_id = data.get("source_note_id") or None
+        existing_claim = db.execute(
+            "SELECT source_note_id FROM claims WHERE id=? AND session_id=?", (claim_id, session_id)
+        ).fetchone()
+        if existing_claim is None:
+            return None
+        source_note_id = data.get("source_note_id", existing_claim["source_note_id"]) or None
         if transcription_id and not db.execute(
             "SELECT 1 FROM transcriptions WHERE id=? AND session_id=?", (transcription_id, session_id)
         ).fetchone():
