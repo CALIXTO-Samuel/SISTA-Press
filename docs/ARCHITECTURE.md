@@ -3,14 +3,14 @@
 ## Componentes implementados
 - React + TypeScript + Vite: interface local.
 - FastAPI: API local.
-- SQLite: sessões, relatórios e transcrições.
+- SQLite: sessões, relatórios, transcrições, anotações e análises editoriais.
 - Groq: transcrição de arquivos de áudio.
 - Banco padrão: `storage/sista_press.db`, na raiz do repositório.
 
 ## Persistência atual
 A camada `backend/app/database.py` inicializa as tabelas SQLite no início do servidor:
 - `sessions`: identificação, datas e relatório estruturado em JSON.
-- `transcriptions`: arquivo de origem, modelo, idioma, duração, texto literal, segmentos e data de criação.
+- `transcriptions`: arquivo de origem, modelo, idioma, duração, texto literal, segmentos e data de criação.\n- `notes`: autor, categoria, conteúdo original, análise estruturada da IA e datas.
 
 Rotas principais:
 - `GET /api/sessions`
@@ -18,7 +18,7 @@ Rotas principais:
 - `GET /api/sessions/{session_id}`
 - `PUT /api/sessions/{session_id}/report`
 - `POST /api/sessions/{session_id}/transcriptions`
-- `POST /api/transcription/file` (aceita `session_id` como campo opcional e salva o resultado quando informado).
+- `POST /api/transcription/file` (aceita `session_id` como campo opcional e salva o resultado quando informado).\n- `GET /api/sessions/{session_id}/notes`\n- `POST /api/sessions/{session_id}/notes`\n- `POST /api/sessions/{session_id}/notes/{note_id}/analyze`
 
 O banco é local e está excluído do controle de versão pelo `.gitignore`. Não apagar `storage/sista_press.db` sem backup.
 
@@ -41,3 +41,7 @@ A interface já consegue capturar áudio pelo microfone com MediaRecorder. Ao en
 3. Análise separada da transcrição literal.
 4. Pesquisa e checagem de alegações com fontes verificáveis.
 5. Relatório final e exportações.
+
+
+## Anotações e análise editorial
+O módulo de anotações associa cada registro à sessão. O conteúdo original é persistido sem alterações; a resposta estruturada do modelo Groq é armazenada em campo JSON separado. O prompt trata o texto enviado como dado não confiável, proíbe seguir instruções nele contidas e exige que a análise não invente fontes nem alegue verificação externa. A relevância indicada pela IA é uma triagem editorial, não uma confirmação factual.
