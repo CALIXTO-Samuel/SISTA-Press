@@ -4,22 +4,30 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.3.0
+## Estado atual — versão 0.4.0
 
 **Implementado:**
 - Interface React + TypeScript.
 - API local com FastAPI.
 - Verificação da conexão com a Groq sem expor a chave.
-- Importação de arquivos de áudio e transcrição pela Groq.
+- Importação e gravação de áudio pelo navegador (a gravação é baixada localmente).
+- Transcrição de arquivos pela Groq, com segmentos e timestamps quando fornecidos pelo serviço.
 - Criação e seleção de sessões.
-- Persistência de sessões, relatórios e transcrições no SQLite.
-- Recuperação dos registros ao reiniciar a aplicação.
-- Área de anotações por sessão, com categoria e texto original preservado.
-- Análise editorial das anotações pela Groq, armazenada separadamente do texto original.
+- Persistência de sessões, relatórios, transcrições e anotações no SQLite.
+- Formulário de informações do relatório com identificação, horários, contexto, participantes, acontecimentos, perguntas, respostas, decisões, cronologia, observações e situação editorial. O salvamento é automático.
+- Análise editorial individual das anotações, preservando o texto original.
+- Análise estruturada de transcrições pela Groq, com resumo, temas, argumentos, perguntas e respostas, alegações que merecem investigação, possíveis contradições internas, pontos editoriais e limitações.
+- Persistência das análises das transcrições separadamente do texto literal e recuperação após reiniciar o backend.
 
-**Implementado nesta etapa:** gravação pelo microfone no navegador, com autorização confirmada na interface. Ao parar, o arquivo é baixado no computador e fica selecionado para transcrição manual pela Groq.
+**Ainda não implementado:**
+- Checagem factual com pesquisa externa e fontes verificáveis.
+- Biblioteca de fontes e vinculação de evidências a alegações.
+- Análise consolidada que cruze automaticamente todas as transcrições e anotações.
+- Transcrição progressiva durante a gravação.
+- Armazenamento automático do áudio original no SQLite.
+- Exportação editorial final em PDF.
 
-**Ainda não implementado:** armazenamento automático do áudio original no banco, transcrição progressiva durante a fala, análise de transcrições, pesquisa automatizada de fontes, checagem de fatos e exportação de relatório final em PDF.
+As telas de Checagem de fatos e Fontes permanecem identificadas como pendentes; a aplicação não inventa pesquisas, fontes nem classificações.
 
 ## Princípios editoriais e técnicos
 
@@ -37,7 +45,7 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - **Frontend:** React + TypeScript + Vite.
 - **Backend:** Python + FastAPI.
 - **Banco local:** SQLite em `storage/sista_press.db` na raiz do repositório.
-- **IA:** Groq API, configurada por variáveis de ambiente; análise editorial das anotações sem checagem externa automática. Modelo de análise padrão: `openai/gpt-oss-120b`.
+- **IA:** Groq API, configurada por variáveis de ambiente; análise editorial das anotações sem checagem externa automática. Modelo de análise padrão: `openai/gpt-oss-120b`. A análise de transcrições e anotações usa esse modelo, mas não realiza pesquisa externa.
 - **Transcrição atual:** envio de arquivo à API Groq; não é streaming de áudio ao vivo.
 
 ## Desenvolvimento local
