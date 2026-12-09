@@ -27,3 +27,7 @@
 .relevance.low{background:#26323a;color:#a6b4be}
 .note-actions{margin-top:14px;padding-top:12px;border-top:1px solid #293640;color:#82939e;font-size:10px}
 @media(max-width:700px){.note-analysis-head,.note-actions{align-items:flex-start;flex-direction:column}}
+
+.consolidated-preview{white-space:pre-wrap;overflow-wrap:anywhere;background:#0e171e;border:1px solid #34434e;border-radius:9px;padding:22px;color:#e5ecef;font-size:13px;line-height:1.85;max-height:70vh;overflow:auto}
+.button-row{display:flex;gap:9px;flex-wrap:wrap}
+.editorial-disclaimer{display:block;margin-top:15px;color:#82929d;font-size:10px;line-height:1.6}
