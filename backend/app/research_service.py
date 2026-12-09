@@ -133,6 +133,9 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
 
 def _extract_note_claims(session_id: str, note: dict[str, Any]) -> int:
     existing = database.list_claims(session_id) or []
+    note_claims = [item for item in existing if item.get("source_note_id") == note["id"]]
+    if note_claims:
+        return 0
     known = {
         (item.get("source_note_id") or "", item.get("normalized_claim", ""))
         for item in existing
