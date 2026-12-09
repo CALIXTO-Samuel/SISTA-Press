@@ -51,7 +51,6 @@ class ReportPayload(BaseModel):
 
 
 class NoteCreate(BaseModel):
-    author: str = Field(default="", max_length=120)
     category: Literal["relato", "observacao", "percepcao", "duvida", "outro"] = "observacao"
     content: str = Field(min_length=3, max_length=10000)
 
@@ -159,7 +158,6 @@ def notes_create(session_id: str, payload: NoteCreate) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="A anotação precisa ter pelo menos três caracteres úteis.")
     result = database.create_note(
         session_id,
-        payload.author.strip(),
         payload.category,
         content,
     )
@@ -179,7 +177,7 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
     if note is None:
         raise HTTPException(status_code=404, detail="Anotação não encontrada nesta sessão.")
     try:
-        analysis = analyze_note(note["content"], note["category"], note["author"])
+        analysis = analyze_note(note["content"], note["category"])
     except Exception as exc:
         raise HTTPException(
             status_code=502,
