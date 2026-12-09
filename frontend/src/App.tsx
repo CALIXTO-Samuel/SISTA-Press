@@ -723,7 +723,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sess
         {c.research_query&&<p className="claim-detail">Consulta: {c.research_query}</p>}
         <h3>{c.normalized_claim}</h3>
         {c.exact_quote&&<blockquote className="claim-quote">“{c.exact_quote}”</blockquote>}
-        <div className="claim-meta">{c.speaker&&<span>{c.speaker}</span>}{c.transcription_id&&<span>{transcriptions.find(t=>t.id===c.transcription_id)?.filename||"Transcrição vinculada"}</span>}{typeof c.segment_index==="number"&&<span>Segmento {c.segment_index}</span>}</div>
+        <div className="claim-meta">{c.speaker&&<span>{c.speaker}</span>}{c.source_note_id&&<span>Origem: anotação de campo</span>}{c.transcription_id&&<span>{transcriptions.find(t=>t.id===c.transcription_id)?.filename||"Transcrição vinculada"}</span>}{typeof c.segment_index==="number"&&<span>Segmento {c.segment_index}</span>}</div>
         {c.rationale&&<p className="claim-detail">{c.rationale}</p>}
         {c.editorial_notes&&<p className="claim-detail">{c.editorial_notes}</p>}
         <div className="note-actions"><span>{evidence.filter(e=>e.claim_id===c.id).length} evidência(s) vinculada(s)</span><div className="button-row"><button className="secondary-button" onClick={()=>{setEvidenceForm({...evidenceDefaults,claim_id:c.id});}}>Adicionar evidência</button><button className="secondary-button" onClick={()=>editClaim(c)}>Editar</button><button className="danger-button" disabled={busy} onClick={()=>removeClaim(c.id)}>Excluir</button></div></div>
