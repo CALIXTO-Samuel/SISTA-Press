@@ -261,22 +261,44 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
     query = str(claim.get("normalized_claim") or "").strip()[:500]
     if not query:
         return "skipped"
+    existing_evidence = [
+        item for item in (database.list_evidence(session_id) or [])
+        if item.get("claim_id") == claim["id"]
+    ]
+    existing_urls = {item.get("url") for item in existing_evidence if item.get("url")}
+    search_error = ""
     try:
-        sources = _search_web(query)
+        web_sources = _search_web(query)
     except Exception as exc:
-        database.update_claim_research(
-            claim["id"], "Falha na pesquisa", query, database.now(),
-            "A pesquisa externa não foi concluída. Nenhuma fonte foi adicionada. Detalhe técnico: " + str(exc)[:500],
-            "Não verificada", "Baixa",
-        )
-        return "failed"
+        web_sources = []
+        search_error = str(exc)[:300]
+
+    sources = list(web_sources)
+    for item in existing_evidence:
+        if not item.get("excerpt") and not item.get("title"):
+            continue
+        parsed = urlparse(item.get("url") or "")
+        sources.append({
+            "title": item.get("title") or parsed.netloc or "Fonte cadastrada",
+            "url": item.get("url") or "",
+            "snippet": item.get("excerpt") or item.get("notes") or "",
+            "domain": item.get("institution") or parsed.netloc or "Fonte cadastrada",
+        })
+
     if not sources:
+        state = "Falha na pesquisa" if search_error else "Sem resultados"
+        detail = (
+            "A pesquisa externa falhou e não há evidências cadastradas para esta afirmação. "
+            "Nenhuma conclusão foi alcançada."
+            if search_error else
+            "A pesquisa não retornou fontes utilizáveis. Isso não confirma nem contradiz a afirmação."
+        )
         database.update_claim_research(
-            claim["id"], "Sem resultados", query, database.now(),
-            "A pesquisa não retornou fontes utilizáveis. Isso não confirma nem contradiz a afirmação.",
+            claim["id"], state, query, database.now(), detail,
             "Não verificada", "Baixa",
         )
-        return "empty"
+        return "failed" if search_error else "empty"
+
     try:
         assessment = _assess_claim(claim, sources)
     except Exception:
@@ -286,10 +308,6 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
             "rationale": "Foram encontrados resultados, mas a análise das evidências falhou. Consulte as fontes originais.",
             "relations": [],
         }
-    existing_urls = {
-        item.get("url") for item in (database.list_evidence(session_id) or [])
-        if item.get("claim_id") == claim["id"]
-    }
     relation_by_index = {
         item.get("indice"): item.get("relacao")
         for item in assessment.get("relations", [])
@@ -297,7 +315,7 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
     }
     accessed = datetime.now(timezone.utc).date().isoformat()
     for index, source in enumerate(sources):
-        if source["url"] in existing_urls:
+        if not source.get("url") or source["url"] in existing_urls:
             continue
         relation = relation_by_index.get(index, "Contexto")
         if relation not in {"A favor", "Contrária", "Contexto", "Neutra"}:
