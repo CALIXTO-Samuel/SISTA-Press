@@ -4,7 +4,7 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.4.0
+## Estado atual — versão 0.5.0
 
 **Implementado:**
 - Interface React + TypeScript.
@@ -18,11 +18,13 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - Análise editorial individual das anotações, preservando o texto original.
 - Análise estruturada de transcrições pela Groq, com resumo, temas, argumentos, perguntas e respostas, alegações que merecem investigação, possíveis contradições internas, pontos editoriais e limitações.
 - Persistência das análises das transcrições separadamente do texto literal e recuperação após reiniciar o backend.
+- Aba Texto consolidado: gera um rascunho editorial com base nas informações do relatório, transcrições e anotações; o resultado fica salvo no SQLite e pode ser copiado.
+- Ação para apagar todas as análises de IA de uma sessão, preservando transcrições e anotações originais.
 
 **Ainda não implementado:**
 - Checagem factual com pesquisa externa e fontes verificáveis.
 - Biblioteca de fontes e vinculação de evidências a alegações.
-- Análise consolidada que cruze automaticamente todas as transcrições e anotações.
+- Atualização automática do texto consolidado quando novos registros são adicionados (por enquanto, é necessário clicar em Atualizar com novos registros).
 - Transcrição progressiva durante a gravação.
 - Armazenamento automático do áudio original no SQLite.
 - Exportação editorial final em PDF.
@@ -107,3 +109,11 @@ A chave Groq deve permanecer no arquivo `.env` local, ignorado pelo Git. O envio
 - [Especificação do produto](docs/PRODUCT_SPEC.md)
 - [Arquitetura técnica](docs/ARCHITECTURE.md)
 - [Plano de testes](docs/TEST_PLAN.md)
+
+
+### Texto consolidado e limpeza de análises — versão 0.5.0
+A aba **Texto consolidado** gera um rascunho editorial com informações do relatório, transcrições e anotações. O texto é salvo no banco local, exibido em modo de leitura e pode ser copiado. Para incorporar registros novos, o usuário solicita uma atualização. O texto deve ser revisado antes de qualquer publicação.
+
+Na aba **Análise da IA**, a ação **Apagar análises** remove as análises das transcrições e das anotações da sessão, mas preserva os textos originais, áudios baixados pelo usuário e informações do relatório. Essa ação não apaga sessões nem transcrições.
+
+A transcrição continua sendo por arquivo: a gravação é encerrada, o arquivo é enviado e só então o serviço retorna o texto. A versão 0.5.0 não oferece transcrição em tempo real.
