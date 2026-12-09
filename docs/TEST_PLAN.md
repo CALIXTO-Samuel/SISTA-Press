@@ -7,10 +7,15 @@
 - [ ] Chave Groq ausente não impede abrir a aplicação.
 - [ ] Chave Groq nunca aparece em respostas ou logs.
 
-## Sessões e relatório
+## Sessões, anotações e relatório
 - [ ] Criar, editar e reabrir sessão.
 - [ ] Salvar informações do relatório.
 - [ ] Persistir após reiniciar o backend.
+- [ ] Criar anotações de diferentes categorias e autores.
+- [ ] Confirmar que o texto original permanece inalterado após a análise da IA.
+- [ ] Testar análise com Groq configurada e salvamento sem Groq.
+- [ ] Confirmar que a IA separa relatos, percepções e pontos a verificar.
+- [ ] Confirmar que a IA não apresenta a análise como checagem factual.
 - [ ] Validar campos e datas.
 
 ## Áudio e transcrição
