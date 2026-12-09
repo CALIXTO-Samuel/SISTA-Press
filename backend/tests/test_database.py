@@ -66,6 +66,25 @@ class DatabaseTests(unittest.TestCase):
         loaded = database.list_notes(session["id"])
         self.assertEqual(len(loaded), 1)
 
+    def test_consolidated_text_and_clear_ai_analyses_preserve_originals(self):
+        session = database.create_session("Sessão consolidada", "SISTA IV")
+        session_id = session["id"]
+        transcript = database.save_transcription(session_id, "audio.wav", {"text": "Fala original."})
+        note = database.create_note(session_id, "observacao", "Observação original.")
+        database.save_transcription_analysis(transcript["id"], {"resumo": "Análise do áudio."})
+        database.save_note_analysis(note["id"], {"resumo": "Análise da observação."})
+        self.assertTrue(database.save_consolidated_text(session_id, "Texto editorial consolidado."))
+        self.assertEqual(database.get_session(session_id)["report"]["consolidated_text"], "Texto editorial consolidado.")
+
+        self.assertTrue(database.delete_session_ai_analyses(session_id))
+        loaded = database.get_session(session_id)
+        self.assertEqual(loaded["transcriptions"][0]["text"], "Fala original.")
+        self.assertIsNone(loaded["transcriptions"][0]["analysis"])
+        loaded_notes = database.list_notes(session_id)
+        self.assertEqual(loaded_notes[0]["content"], "Observação original.")
+        self.assertEqual(loaded_notes[0]["ai_analysis"], {})
+        self.assertNotIn("consolidated_text", loaded["report"])
+
     def test_missing_session_returns_none(self):
         self.assertIsNone(database.get_session("missing"))
         self.assertIsNone(database.save_transcription("missing", "x.wav", {"text": "x"}))
