@@ -231,6 +231,17 @@ def list_audio_files(session_id: str) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
+def delete_transcription(session_id: str, transcription_id: str) -> bool:
+    with connect() as db:
+        cursor = db.execute(
+            "DELETE FROM transcriptions WHERE id=? AND session_id=?",
+            (transcription_id, session_id),
+        )
+        if cursor.rowcount:
+            _invalidate_consolidated_text(db, session_id)
+    return cursor.rowcount > 0
+
+
 def delete_audio_file(session_id: str, audio_id: str) -> bool:
     """Remove o áudio interno e todos os dados derivados da transcrição vinculada."""
     with connect() as db:
@@ -240,7 +251,7 @@ def delete_audio_file(session_id: str, audio_id: str) -> bool:
         ).fetchone()
         if row is None:
             return False
-        stored_path = Path(row["storage_path]).resolve()
+        stored_path = Path(row["storage_path"]).resolve()
         audio_root = _audio_directory().resolve()
         if audio_root not in stored_path.parents:
             raise RuntimeError("Caminho de áudio inválido; exclusão cancelada.")
