@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import database
-from .groq_service import analyze_note, transcribe_audio
+from .groq_service import analyze_note, analyze_transcription, transcribe_audio
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -141,6 +141,32 @@ async def transcription_file(
             raise HTTPException(status_code=404, detail="Sessão não encontrada.")
         result["saved_transcription_id"] = saved["id"]
     return result
+
+
+@app.post("/api/sessions/{session_id}/transcriptions/{transcription_id}/analyze")
+def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, Any]:
+    if not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
+    session = database.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    transcript = next(
+        (item for item in session["transcriptions"] if item["id"] == transcription_id),
+        None,
+    )
+    if transcript is None:
+        raise HTTPException(status_code=404, detail="Transcrição não encontrada nesta sessão.")
+    try:
+        analysis = analyze_transcription(transcript["text"], transcript.get("segments", []))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Não foi possível analisar a transcrição pela Groq. A transcrição original foi preservada.",
+        ) from exc
+    saved = database.save_transcription_analysis(transcription_id, analysis)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Transcrição não encontrada.")
+    return saved
 
 
 @app.get("/api/sessions/{session_id}/notes")
