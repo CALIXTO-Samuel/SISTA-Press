@@ -426,6 +426,19 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
         relation = relation_by_index.get(index, "Contexto")
         if relation not in {"A favor", "Contrária", "Contexto", "Neutra"}:
             relation = "Contexto"
+        page_excerpt = excerpt_by_index.get(index)
+        excerpt_is_grounded = (
+            isinstance(page_excerpt, str)
+            and bool(page_excerpt)
+            and page_excerpt in (source.get("page_text") or source["snippet"])
+        )
+        saved_excerpt = page_excerpt if excerpt_is_grounded else source["snippet"]
+        if source.get("page_fetched") and excerpt_is_grounded:
+            source_note = "Trecho copiado do conteúdo da página recuperada automaticamente. Confira a página original antes de citar."
+        elif source.get("page_fetched"):
+            source_note = "A página foi recuperada, mas o trecho exibido é o resumo do mecanismo de busca, não uma citação literal. Confira a página original."
+        else:
+            source_note = "Apenas snippet do mecanismo de busca; o conteúdo da página não foi recuperado. Abra a fonte original antes de utilizar."
         database.create_evidence(session_id, {
             "claim_id": claim["id"],
             "title": source["title"] or source["domain"],
@@ -434,19 +447,10 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
             "url": source["url"],
             "publication_date": "",
             "accessed_at": accessed,
-            "excerpt": (
-                excerpt_by_index.get(index)
-                if isinstance(excerpt_by_index.get(index), str)
-                and excerpt_by_index.get(index) in (source.get("page_text") or source["snippet"])
-                else source["snippet"]
-            ),
+            "excerpt": saved_excerpt,
             "page_section": "",
             "relation": relation,
-            "notes": (
-                "Conteúdo da página recuperado automaticamente. Confira a página original antes de citar."
-                if source.get("page_fetched") else
-                "Apenas snippet do mecanismo de busca; o conteúdo da página não foi recuperado. Abra a fonte original antes de utilizar."
-            ),
+            "notes": source_note,
         })
     database.update_claim_research(
         claim["id"], "Concluída", query, database.now(),
