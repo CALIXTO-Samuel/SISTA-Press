@@ -278,4 +278,12 @@ def delete_session_ai_analyses(session_id: str) -> bool:
             WHERE session_id=?""",
             (now(), session_id),
         )
+        session_row = db.execute("SELECT report_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        report = json.loads(session_row["report_json"] or "{}")
+        report.pop("consolidated_text", None)
+        report.pop("consolidated_updated_at", None)
+        db.execute(
+            "UPDATE sessions SET report_json=?, updated_at=? WHERE id=?",
+            (json.dumps(report, ensure_ascii=False), now(), session_id),
+        )
     return True
