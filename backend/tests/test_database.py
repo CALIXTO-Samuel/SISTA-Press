@@ -187,5 +187,41 @@ class DatabaseTests(unittest.TestCase):
         self.assertIsNone(database.list_claims("sessao-inexistente"))
         self.assertIsNone(database.list_evidence("sessao-inexistente"))
 
+    def test_note_claims_are_removed_when_note_changes_and_research_state_persists(self):
+        session = database.create_session("Apuração de anotação", "SISTA IV")
+        session_id = session["id"]
+        note = database.create_note(session_id, "relato", "Um delegado retirou uma bandeira durante a sessão.")
+        claim = database.create_claim(session_id, {
+            "source_note_id": note["id"],
+            "exact_quote": "Um delegado retirou uma bandeira durante a sessão.",
+            "normalized_claim": "Um delegado retirou uma bandeira durante a sessão.",
+            "status": "Não verificada",
+        })
+        evidence = database.create_evidence(session_id, {
+            "claim_id": claim["id"],
+            "title": "Registro de imprensa",
+            "url": "https://example.org/registro",
+            "excerpt": "Trecho de teste.",
+            "relation": "Contexto",
+        })
+        self.assertTrue(database.update_claim_research(
+            claim["id"], "Concluída", "delegado bandeira sessão",
+            "2026-12-09T00:00:00+00:00", "Fonte insuficiente.",
+            "Não verificada", "Baixa",
+        ))
+        saved = database.list_claims(session_id)[0]
+        self.assertEqual(saved["research_status"], "Concluída")
+        self.assertEqual(saved["research_query"], "delegado bandeira sessão")
+        self.assertEqual(saved["source_note_id"], note["id"])
+
+        updated = database.update_note(
+            session_id, note["id"], "relato",
+            "Correção: um delegado recolheu a bandeira após a sessão.",
+        )
+        self.assertIn("Correção", updated["content"])
+        self.assertEqual(database.list_claims(session_id), [])
+        self.assertIsNone(database.list_evidence(session_id)[0]["claim_id"])
+        self.assertEqual(database.list_evidence(session_id)[0]["id"], evidence["id"])
+
 if __name__ == "__main__":
     unittest.main()
