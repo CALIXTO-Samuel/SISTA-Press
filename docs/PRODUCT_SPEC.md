@@ -4,7 +4,7 @@
 Ferramenta pessoal para apoiar a cobertura jornalística do SISTA IV, desde a captação de áudio até a organização de informações e preparação de relatórios.
 
 ## Estado de implementação
-A versão 0.4.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, formulário de informações do relatório, transcrição de arquivos via Groq, análise editorial de transcrições e anotações persistida separadamente. Pesquisa externa de fontes, checagem factual e PDF final ainda estão pendentes.
+A versão 0.5.0 oferece interface local, API FastAPI, banco SQLite, gerenciamento de sessões, formulário de informações do relatório, transcrição de arquivos via Groq, análise editorial de transcrições e anotações persistida separadamente. Pesquisa externa de fontes, checagem factual e PDF final ainda estão pendentes.
 
 ## Navegação
 1. Painel
@@ -82,5 +82,15 @@ A versão atual permite importar arquivos e gravar pelo microfone no navegador. 
 - A análise é opcional; o registro funciona mesmo sem a chave Groq.
 
 
-## Análise de transcrições — versão 0.4.0
+## Análise de transcrições — versão 0.5.0
 A análise é solicitada por transcrição na aba Análise da IA. O resultado contém resumo, temas, argumentos, perguntas e respostas, alegações que merecem investigação, possíveis contradições internas, pontos editoriais e limitações. A análise permanece vinculada à transcrição original e é persistida em tabela própria. Alegações identificadas não são classificadas como verdadeiras ou falsas nessa etapa: a pesquisa de fontes e a checagem factual são módulos posteriores.
+
+
+## Texto consolidado — versão 0.5.0
+A aba Texto consolidado gera um rascunho editorial a partir das informações do relatório, transcrições e anotações da sessão, incluindo análises de IA disponíveis. O texto é persistido no campo consolidado_text do relatório da sessão, apresentado em modo de leitura e pode ser copiado. O usuário solicita uma nova geração para incorporar registros recentes. A geração não faz pesquisa externa nem confirma alegações.
+
+## Limpeza de análises
+A ação Apagar análises remove as análises de IA das transcrições e anotações e também o rascunho consolidado. Os textos originais das transcrições, das anotações e as informações do relatório são preservados. A ação é limitada à sessão selecionada.
+
+## Limitação de áudio
+A gravação pelo navegador ainda é finalizada e salva como arquivo local. A transcrição só começa após o envio manual do arquivo à Groq. Não há transcrição ao vivo ou streaming de segmentos nesta versão.
