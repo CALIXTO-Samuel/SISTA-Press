@@ -698,6 +698,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured}:{sess
   const statusClass=(status:string)=>status==="Confirmada"?"confirmed":status==="Contradita"?"contradicted":status==="Divergente"?"divergent":status==="Opinião"?"opinion":"unverified";
   return <div className="investigation-layout">
     <div className="form-footer"><span>{investigating?"IA analisando materiais e pesquisando fontes externas…":groqConfigured?"Investigação automática ativada para transcrições e anotações desta sessão.":"Configure GROQ_API_KEY para ativar a investigação automática."}</span><button className="secondary-button" disabled={!groqConfigured||investigating||busy} onClick={()=>void runInvestigation(false,true)}>{investigating?"Investigando…":"Investigar agora"}</button></div>
+    <small className="editorial-disclaimer">As consultas geradas a partir das afirmações são enviadas a um mecanismo de busca externo. Os trechos encontrados são prévias de pesquisa: abra e confira cada página original antes de usar uma fonte. A classificação automática é preliminar e exige revisão editorial.</small>
     {mode==="factcheck"?<>
       <div className="form-section">
         <div className="form-section-title"><ShieldCheck size={18}/><div><h3>{editingClaim?"Editar afirmação":"Nova afirmação para investigação"}</h3><p>Separe a citação literal da formulação normalizada. A classificação exige evidências e revisão humana.</p></div></div>
