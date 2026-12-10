@@ -583,9 +583,11 @@ function NotesPanel({sessionId,groqConfigured,onChanged}:{sessionId:string;groqC
     setAnalyzing(noteId);setError("");
     try {
       const response=await fetch(`${API}/api/sessions/${sessionId}/notes/${noteId}/analyze`,{method:"POST"});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível analisar a anotação.");
-      setNotes(current=>current.map(note=>note.id===noteId?data:note));
+      const started=await response.json();
+      if(!response.ok)throw new Error(started.detail||"Não foi possível iniciar a análise.");
+      const completed=await waitForBackgroundJob(started.job_id);
+      if(completed.status!=="completed"||!completed.result)throw new Error(completed.error||"A análise da anotação não foi concluída.");
+      setNotes(current=>current.map(note=>note.id===noteId?completed.result:note));
     } catch(err) {setError(err instanceof Error?err.message:"Erro na análise.");}
     finally {setAnalyzing("");}
   }
@@ -681,8 +683,10 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
     setBusy(id);setError("");
     try {
       const response=await fetch(API+"/api/sessions/"+sessionId+"/transcriptions/"+id+"/analyze",{method:"POST"});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível analisar a transcrição.");
+      const started=await response.json();
+      if(!response.ok)throw new Error(started.detail||"Não foi possível iniciar a análise da transcrição.");
+      const completed=await waitForBackgroundJob(started.job_id);
+      if(completed.status!=="completed")throw new Error(completed.error||"A análise da transcrição não foi concluída.");
       await onUpdated();
     } catch(err) {setError(err instanceof Error?err.message:"Erro durante a análise.");}
     finally {setBusy("");}
