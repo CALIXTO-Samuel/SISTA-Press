@@ -6,7 +6,7 @@ import {
 
 type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "questions" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
 type Segment = { start: number | null; end: number | null; text: string };
-type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string; classificacao?: string; justificativa_classificacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
+type TranscriptAnalysis = { analysis_version?: number; resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string; classificacao?: string; justificativa_classificacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
 type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
 type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
@@ -84,6 +84,7 @@ function App() {
     const data: Session = await response.json();
     setCurrentSession(data);
     setReport({ ...emptyReport, ...(data.report || {}) });
+    return data;
   }
 
   async function refreshSessions() {
@@ -109,7 +110,15 @@ function App() {
           await fetch(`${API}/api/sessions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Cobertura jornalística — SISTA IV", event: "SISTA IV" }) });
           data = await refreshSessions();
         }
-        if (active && data[0]) await loadSession(data[0].id);
+        if (active && data[0]) {
+          const loaded = await loadSession(data[0].id);
+          const needsReanalysis = (loaded.transcriptions || []).some(
+            item => !item.analysis?.analysis || (item.analysis.analysis.analysis_version || 0) < 4
+          );
+          if (config.groq_configured && needsReanalysis) {
+            await fetch(`${API}/api/sessions/${loaded.id}/investigate`, { method: "POST" });
+          }
+        }
       } catch {
         if (active) setApiStatus("offline");
       } finally {
