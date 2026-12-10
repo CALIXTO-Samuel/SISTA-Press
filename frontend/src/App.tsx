@@ -864,7 +864,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
         if(data.status==="completed"){
           setInvestigating(false);
           const result=data.result||{};
-          setMessage("Investigação concluída: "+(result.new_claims||0)+" nova(s) afirmação(ões), "+(result.researched_claims||0)+" pesquisada(s), "+(result.claims_without_results||0)+" sem resultados.");
+          setMessage("Investigação concluída: "+(result.new_claims||0)+" nova(s) afirmação(ões), "+(result.researched_claims||0)+" pesquisada(s), "+(result.claims_without_results||0)+" sem resultados. "+(result.consolidated_text_generated?"O rascunho editorial da seção foi atualizado automaticamente.":(result.consolidation_error?"A apuração foi salva, mas o rascunho automático falhou: "+result.consolidation_error:"Não havia material suficiente para gerar o rascunho.")));
           await onUpdated();
         } else if(data.status==="failed"){
           setInvestigating(false);
