@@ -417,7 +417,10 @@ def coverage_consolidate() -> dict[str, Any]:
     def work() -> dict[str, Any]:
         content = create_overall_consolidated_text(sections)
         return {"content": content, "sections_included": len(sections), "updated_at": database.now()}
-    return jobs.submit("relatorio_geral", None, work)
+    return jobs.submit(
+        "relatorio_geral", None, work,
+        dedupe_key=f"relatorio_geral:{hashlib.sha256(repr(sections).encode()).hexdigest()}",
+    )
 
 
 @app.post("/api/sessions/{session_id}/consolidate", status_code=202)
