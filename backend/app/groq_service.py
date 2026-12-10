@@ -5,6 +5,8 @@ from typing import Any
 
 from groq import Groq
 
+from .groq_runtime import groq_chat_completion
+
 
 def transcribe_audio(
     filename: str,
@@ -56,10 +58,10 @@ def analyze_note(content: str, category: str) -> dict[str, Any]:
     if not api_key:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
 
-    client = Groq(api_key=api_key, timeout=90.0, max_retries=1)
+    client = Groq(api_key=api_key, timeout=90.0, max_retries=0)
     model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
     # Compatibilidade com instalações locais que ainda usam o modelo aposentado.
-    response = client.chat.completions.create(
+    response = groq_chat_completion(client,
         model=model,
         temperature=0.2,
         response_format={"type": "json_object"},
@@ -121,26 +123,8 @@ def analyze_note(content: str, category: str) -> dict[str, Any]:
 
 
 def _groq_chat_with_retry(client: Groq, **kwargs: Any) -> Any:
-    """Serializa chamadas de análise e aguarda o intervalo informado pela Groq em respostas 429."""
-    import re
-    import time
-    from threading import Lock
-
-    if not hasattr(_groq_chat_with_retry, "_lock"):
-        _groq_chat_with_retry._lock = Lock()
-    for attempt in range(3):
-        try:
-            with _groq_chat_with_retry._lock:
-                return client.chat.completions.create(**kwargs)
-        except Exception as exc:
-            message = str(exc)
-            limited = "429" in message or "rate limit" in message.lower() or "tokens per minute" in message.lower()
-            if not limited or attempt == 2:
-                raise
-            match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s", message, re.IGNORECASE)
-            wait_seconds = float(match.group(1)) if match else min(8 * (attempt + 1), 30)
-            time.sleep(min(wait_seconds + 1.0, 60.0))
-    raise RuntimeError("A Groq não concluiu a análise após as tentativas de espera.")
+    """Compatibilidade: todas as chamadas usam o coordenador global de tokens."""
+    return groq_chat_completion(client, **kwargs)
 
 
 def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str, Any]:
@@ -162,7 +146,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
     if not source_segments:
         raise RuntimeError("A transcrição não contém segmentos para análise.")
 
-    # Cada chamada recebe no máximo 12 mil caracteres. Todos os segmentos são
+    # Cada chamada recebe no máximo 9 mil caracteres. Todos os segmentos são
     # processados em sequência; áudios longos não perdem silenciosamente o final.
     chunks: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
@@ -171,9 +155,9 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         segment_text = str(item.get("text") or "")
         if not segment_text.strip():
             continue
-        parts = [segment_text[i:i + 10000] for i in range(0, len(segment_text), 10000)] or [segment_text]
+        parts = [segment_text[i:i + 10000] for i in range(0, len(segment_text), 9000)] or [segment_text]
         for part in parts:
-            if current and current_chars + len(part) > 12000:
+            if current and current_chars + len(part) > 9000:
                 chunks.append(current)
                 current = []
                 current_chars = 0
@@ -223,7 +207,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
             client,
             model=model,
             temperature=0.1,
-            max_tokens=1800,
+            max_tokens=900,
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": system_prompt},
