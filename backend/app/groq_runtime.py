@@ -41,8 +41,8 @@ def estimate_request_tokens(kwargs: dict[str, Any]) -> int:
 def _retry_after_seconds(exc: Exception, attempt: int) -> float:
     message = str(exc)
     patterns = [
-        r"try again in\\s+([0-9]+(?:\\.[0-9]+)?)\\s*s",
-        r"retry[- ]after[:= ]+([0-9]+(?:\\.[0-9]+)?)",
+        r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*s",
+        r"retry[- ]after[:= ]+([0-9]+(?:\.[0-9]+)?)",
     ]
     for pattern in patterns:
         match = re.search(pattern, message, re.IGNORECASE)
@@ -50,7 +50,7 @@ def _retry_after_seconds(exc: Exception, attempt: int) -> float:
             return max(0.1, float(match.group(1)))
 
     # Alguns erros retornam durações como 1m2.5s.
-    match = re.search(r"try again in\\s+(?:(\\d+)m)?\\s*(?:(\\d+(?:\\.\\d+)?)s)?", message, re.IGNORECASE)
+    match = re.search(r"try again in\s+(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s)?", message, re.IGNORECASE)
     if match and (match.group(1) or match.group(2)):
         return max(0.1, int(match.group(1) or 0) * 60 + float(match.group(2) or 0))
 
@@ -64,7 +64,7 @@ def _retry_after_seconds(exc: Exception, attempt: int) -> float:
             pass
     reset = headers.get("x-ratelimit-reset-tokens") or headers.get("X-RateLimit-Reset-Tokens")
     if reset:
-        match = re.search(r"([0-9]+(?:\\.[0-9]+)?)", str(reset))
+        match = re.search(r"([0-9]+(?:\.[0-9]+)?)", str(reset))
         if match:
             return max(0.1, float(match.group(1)))
     return min(2 ** (attempt + 1), 60.0) + random.uniform(0.1, 0.8)
