@@ -952,7 +952,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
       const response=await fetch(API+"/api/sessions/"+sessionId+"/investigation-status");
       const status=response.ok?await response.json():{status:"idle"};
       if(!active)return;
-      if(status.status==="running")setInvestigating(true);
+      if(["queued","running"].includes(status.status))setInvestigating(true);
       else if(groqConfigured)void runInvestigation(true);
     }).catch(e=>{if(active)setError(e.message||"Erro ao carregar.");})
       .finally(()=>{if(active)setLoading(false);});
