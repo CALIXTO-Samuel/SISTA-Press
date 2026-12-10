@@ -21,7 +21,7 @@ _LAST_CALL_AT = 0.0
 
 
 def _settings() -> tuple[int, float, float, int]:
-    limit = max(1000, int(os.getenv("SISTA_GROQ_TPM_LIMIT", "8000")))
+    limit = max(1, int(os.getenv("SISTA_GROQ_TPM_LIMIT", "8000")))
     factor = min(0.95, max(0.40, float(os.getenv("SISTA_GROQ_TPM_SAFETY_FACTOR", "0.72"))))
     interval = max(0.0, float(os.getenv("SISTA_GROQ_MIN_INTERVAL_SECONDS", "1.0")))
     attempts = max(1, min(8, int(os.getenv("SISTA_GROQ_MAX_ATTEMPTS", "5"))))
@@ -103,7 +103,7 @@ def groq_chat_completion(client: Any, **kwargs: Any) -> Any:
     """Fila global: serializa chamadas, reserva TPM e retenta 429 sem perder a tarefa."""
     global _LAST_CALL_AT
     limit, factor, interval, attempts = _settings()
-    safe_budget = max(800, int(limit * factor))
+    safe_budget = max(1, int(limit * factor))
     estimated_tokens = estimate_request_tokens(kwargs)
 
     # O lock cobre reserva e chamada para que módulos diferentes não disparem
