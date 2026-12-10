@@ -244,6 +244,38 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
     return normalized
 
 
+
+def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
+    """Integra todas as seções em um relatório geral, preservando a origem de cada registro."""
+    combined_report: dict[str, Any] = {
+        "title": "Relatório geral da cobertura",
+        "event": "Cobertura completa",
+        "sections": [],
+    }
+    transcriptions: list[dict[str, Any]] = []
+    notes: list[dict[str, Any]] = []
+    for section in sections:
+        report = section.get("report") or {}
+        combined_report["sections"].append({
+            "section": section.get("title"),
+            "event": section.get("event"),
+            "report_information": report,
+        })
+        for transcript in section.get("transcriptions", []):
+            transcriptions.append({
+                **transcript,
+                "filename": f"[{section.get('title')}] {transcript.get('filename', 'áudio')}",
+            })
+        for note in section.get("notes", []):
+            notes.append({
+                **note,
+                "content": f"[Seção: {section.get('title')}] {note.get('content', '')}",
+            })
+    if not transcriptions and not notes:
+        raise RuntimeError("Ainda não há transcrições ou anotações nas seções.")
+    return create_consolidated_text(combined_report, transcriptions, notes)
+
+
 def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[str, Any]], notes: list[dict[str, Any]]) -> str:
     """Creates an editable editorial draft grounded only in the session material."""
     import json
