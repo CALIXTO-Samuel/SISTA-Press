@@ -16,8 +16,8 @@ type Evidence = { id: string; session_id: string; claim_id: string | null; title
 
 const API = "http://127.0.0.1:8000";
 const emptyReport: Report = {
-  title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "",
-  startTime: "", endTime: "", sessionType: "", committee: "", topic: "", agenda: "", objective: "", context: "",
+  title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "Centro Educacional São Tomás de Aquino",
+  startTime: "", endTime: "", sessionType: "", committee: "", topic: "DEPENDÊNCIA", agenda: "", objective: "", context: "SISTA IV 2027 — 21, 22 e 23 de maio de 2027. Tema oficial: DEPENDÊNCIA. Referência conceitual: Amartya Sen. Questão orientadora: como as relações de dependência moldam, garantem ou privam a liberdade no cenário global? Este contexto orienta a cobertura, sem antecipar conclusões nem substituir a apuração.",
   participants: "", keyEvents: "", questions: "", answers: "", decisions: "", timeline: "", journalistNotes: "", editorialStatus: "em preparação",
 };
 const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -357,6 +357,12 @@ function App() {
         {!workspaceLoading && apiStatus === "online" && <>
           {tab === "overview" && <section className="content dashboard-content">
             <div className="welcome-row"><div><h2>Painel da cobertura</h2><p>Uma visão do que já foi registrado, do que está em análise e do que ainda precisa de atenção.</p></div><span className="draft-pill">VISÃO GERAL DA OPERAÇÃO</span></div>
+            <div className="edition-context-panel">
+              <div className="edition-context-heading"><span>EDIÇÃO 2027</span><strong>DEPENDÊNCIA</strong></div>
+              <p><strong>21, 22 e 23 de maio de 2027</strong> · Centro Educacional São Tomás de Aquino</p>
+              <p>Referência conceitual: Amartya Sen. Como as relações de dependência moldam, garantem ou privam a liberdade no cenário global?</p>
+              <small>Contexto editorial de referência. Não substitui a verificação dos fatos nem deve direcionar previamente as conclusões.</small>
+            </div>
             {currentSession ? <>
               <div className="dashboard-session-head"><div><span className="dashboard-kicker">SESSÃO EM FOCO</span><h3>{currentSession.title}</h3><p>{currentSession.event || "Evento não informado"} · Atualizada em {new Date(currentSession.updated_at).toLocaleString("pt-BR")}</p></div><button className="secondary-button" onClick={()=>setTab("sessions")}>Trocar sessão</button></div>
               <div className="dashboard-metrics">
