@@ -93,7 +93,7 @@ class ResearchServiceTests(unittest.TestCase):
             "segments": [{"start": 0, "end": 2, "text": "A cidade possui três hospitais."}],
         })
         database.save_transcription_analysis(transcript["id"], {
-            "analysis_version": 3,
+            "analysis_version": 4,
             "alegacoes": [{
                 "segmento_indice": 0,
                 "citacao_exata": "A cidade possui três hospitais.",
