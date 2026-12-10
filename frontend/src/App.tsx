@@ -448,12 +448,13 @@ function App() {
           {tab === "questions" && <section className="content narrow"><div className="welcome-row"><div><h2>Perguntas para a comitiva</h2><p>A IA sugere perguntas de acompanhamento com base no que foi dito, no que ficou sem resposta e no que ainda precisa de comprovação.</p></div></div><QuestionsPanel sessionId={currentSession?.id??""} transcriptions={currentSession?.transcriptions??[]}/></section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
           {tab === "overall" && <section className="content narrow"><div className="welcome-row"><div><h2>Relatório geral da cobertura</h2><p>Integra todas as seções cadastradas, mantendo a identificação da origem dos áudios e das anotações.</p></div></div><OverallReportPanel groqConfigured={groqConfigured}/></section>}
-          {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
+          {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<><ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/><RevisionHistoryPanel sessionId={currentSession.id} kind="consolidated" onRestored={()=>loadSession(currentSession.id)}/></>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
           {tab === "report" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados editoriais associados à sessão selecionada.</p></div><span className="autosave">{saved==="saving"?"Salvando…":saved==="error"?"Falha ao salvar":"Salvo no SQLite"}</span></div>
             <div className="form-section"><div className="form-section-title"><FileText size={18}/><div><h3>Identificação</h3><p>Informações gerais da cobertura.</p></div></div><div className="form-grid">
               <Field label="Título do relatório" value={report.title} onChange={v=>setReport({...report,title:v})} wide/><Field label="Evento" value={report.event} onChange={v=>setReport({...report,event:v})}/><Field label="Data" type="date" value={report.date} onChange={v=>setReport({...report,date:v})}/><Field label="Local" value={report.location} onChange={v=>setReport({...report,location:v})}/><Field label="Horário de início" type="time" value={report.startTime} onChange={v=>setReport({...report,startTime:v})}/><Field label="Horário de encerramento" type="time" value={report.endTime} onChange={v=>setReport({...report,endTime:v})}/><Field label="Tipo de sessão" value={report.sessionType} onChange={v=>setReport({...report,sessionType:v})}/><Field label="Comissão / tribunal" value={report.committee} onChange={v=>setReport({...report,committee:v})}/><Field label="Tema central" value={report.topic} onChange={v=>setReport({...report,topic:v})} wide/><Field label="Pauta" value={report.agenda} onChange={v=>setReport({...report,agenda:v})} multiline/><Field label="Objetivo da sessão" value={report.objective} onChange={v=>setReport({...report,objective:v})} multiline/><Field label="Contexto histórico e institucional" value={report.context} onChange={v=>setReport({...report,context:v})} multiline wide/><Field label="Participantes, delegações e representantes" value={report.participants} onChange={v=>setReport({...report,participants:v})} multiline wide/><Field label="Principais acontecimentos" value={report.keyEvents} onChange={v=>setReport({...report,keyEvents:v})} multiline wide/><Field label="Perguntas levantadas" value={report.questions} onChange={v=>setReport({...report,questions:v})} multiline/><Field label="Respostas relevantes" value={report.answers} onChange={v=>setReport({...report,answers:v})} multiline/><Field label="Decisões e encaminhamentos" value={report.decisions} onChange={v=>setReport({...report,decisions:v})} multiline wide/><Field label="Cronologia dos acontecimentos" value={report.timeline} onChange={v=>setReport({...report,timeline:v})} multiline wide/><Field label="Observações do jornalista" value={report.journalistNotes} onChange={v=>setReport({...report,journalistNotes:v})} multiline wide/><label className="field"><span>Situação editorial</span><select value={report.editorialStatus} onChange={e=>setReport({...report,editorialStatus:e.target.value})}><option value="em preparação">Em preparação</option><option value="em revisão">Em revisão</option><option value="finalizado">Finalizado</option></select></label>
             </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div>
+            {currentSession&&<RevisionHistoryPanel sessionId={currentSession.id} kind="report" onRestored={()=>loadSession(currentSession.id)}/>}
           </section>}
           {tab==="analysis"&&<section className="content narrow"><div className="welcome-row"><div><h2>Análise da IA</h2><p>Análises editoriais vinculadas às transcrições e aos trechos originais. O texto literal nunca é substituído.</p></div>{currentSession&&<button className="danger-button" onClick={async()=>{if(!window.confirm("Apagar todas as análises de IA desta sessão? Transcrições e anotações originais serão preservadas."))return;const r=await fetch(API+"/api/sessions/"+currentSession.id+"/ai-analyses",{method:"DELETE"});if(r.ok){await loadSession(currentSession.id);window.alert("Análises apagadas. Os registros originais foram preservados.");}else window.alert("Não foi possível apagar as análises.");}}>Apagar análises</button>}</div>{currentSession?<TranscriptionAnalysisPanel sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para analisar as transcrições."/>}</section>}
           {["factcheck","sources"].includes(tab)&&<section className="content"><div className="welcome-row"><div><h2>{activeLabel}</h2><p>{tab==="factcheck"?"A IA identifica argumentos e afirmações nos áudios, pesquisa as afirmações verificáveis e preenche esta área automaticamente.":"A IA registra automaticamente as fontes, trechos e relações encontrados durante a pesquisa das afirmações."}</p></div></div>{currentSession?<InvestigationPanel key={currentSession.id} sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} mode={tab as "factcheck"|"sources"} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para investigar afirmações e organizar evidências."/>}</section>}
@@ -731,6 +732,48 @@ async function waitForBackgroundJob(jobId:string,onJob?:(job:BackgroundJob)=>voi
     await new Promise(resolve=>window.setTimeout(resolve,1400));
   }
   throw new Error("A tarefa continua registrada, mas o acompanhamento excedeu o limite desta tela. Consulte o painel de tarefas.");
+}
+
+type EditorialRevision={id:string;kind:"report"|"consolidated";label:string;created_at:string};
+
+function RevisionHistoryPanel({sessionId,kind,onRestored}:{sessionId:string;kind:"report"|"consolidated";onRestored:()=>Promise<void>}) {
+  const [items,setItems]=useState<EditorialRevision[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState("");
+  const [error,setError]=useState("");
+  const refresh=async()=>{
+    const response=await fetch(API+"/api/sessions/"+sessionId+"/revisions");
+    if(!response.ok)throw new Error("Não foi possível carregar o histórico.");
+    const data=await response.json();
+    setItems((Array.isArray(data)?data:[]).filter((item:EditorialRevision)=>item.kind===kind));
+  };
+  useEffect(()=>{
+    let active=true;
+    fetch(API+"/api/sessions/"+sessionId+"/revisions").then(r=>r.ok?r.json():[]).then(data=>{
+      if(active)setItems((Array.isArray(data)?data:[]).filter((item:EditorialRevision)=>item.kind===kind));
+    }).catch(()=>{if(active)setError("Não foi possível carregar o histórico de versões.");}).finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[sessionId,kind]);
+  async function restore(item:EditorialRevision){
+    if(!window.confirm("Restaurar esta versão? O conteúdo atual será preservado no histórico antes da restauração."))return;
+    setBusy(item.id);setError("");
+    try{
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/revisions/"+item.id+"/restore",{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível restaurar a versão.");
+      await onRestored();await refresh();
+    }catch(e){setError(e instanceof Error?e.message:"Falha ao restaurar a versão.");}
+    finally{setBusy("");}
+  }
+  return <div className="form-section revision-history">
+    <div className="form-section-title"><FileText size={18}/><div><h3>Histórico de versões</h3><p>Versões anteriores são preservadas automaticamente antes das alterações.</p></div></div>
+    {loading?<p className="helper-warning">Carregando histórico…</p>:items.length===0?<p className="helper-warning">Ainda não há versões anteriores. O histórico será criado quando o conteúdo mudar.</p>:
+      <div className="revision-list">{items.map(item=><article className="revision-row" key={item.id}>
+        <div><strong>{item.label||"Versão anterior"}</strong><small>{new Date(item.created_at).toLocaleString("pt-BR")}</small></div>
+        <button className="secondary-button" disabled={busy!==""} onClick={()=>restore(item)}>{busy===item.id?"Restaurando…":"Restaurar"}</button>
+      </article>)}</div>}
+    {error&&<p className="error-message">{error}</p>}
+  </div>;
 }
 
 function BackgroundJobsStatus() {
