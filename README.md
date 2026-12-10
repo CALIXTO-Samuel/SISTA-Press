@@ -506,6 +506,7 @@ Requisitos de experiência:
 - Reavaliação de afirmações quando evidências são adicionadas, removidas ou atualizadas.
 - Anotações editáveis, com texto original preservado e análise de IA separada.
 - Formulário de informações do relatório com salvamento automático.
+- Geração automática e salvamento do rascunho editorial da seção após a análise e a investigação, sem exigir clique em “Gerar texto”. O rascunho é atualizado quando novos registros são processados.
 - Texto consolidado por seção e relatório geral.
 - Perguntas automáticas para a comitiva.
 - Painel com indicadores da sessão e navegação agrupada.
@@ -814,6 +815,8 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 ### 0.17.0 — análise integral, classificação argumentativa e resiliência da investigação
 - Análise de transcrições em blocos sequenciais com índices globais, evitando limitar a leitura aos primeiros 500 segmentos ou a um único trecho inicial.
 - Consolidação de resumos, argumentos, afirmações, perguntas e pontos editoriais produzidos em cada bloco.
+- Geração automática do rascunho editorial da seção ao concluir o processamento em segundo plano, com atualização da interface quando o trabalho termina.
+- Inclusão dos estados das afirmações e das evidências na geração do texto, sem tratar snippets de busca como citações.
 - Classificação dos argumentos em Válido, Inválido, Opinião, Fraco e Forte, acompanhada de justificativa.
 - Separação explícita entre validade lógica, força argumentativa e veracidade das premissas.
 - Extração ampliada de afirmações para evitar descartar alegações numéricas, legais, institucionais e científicas.
