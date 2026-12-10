@@ -18,7 +18,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.9.0",
+    version="0.10.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -100,7 +100,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.9.0",
+    return {"app_name": "SISTA Press", "version": "0.10.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
@@ -112,6 +112,17 @@ def sessions_list() -> list[dict[str, Any]]:
 @app.post("/api/sessions")
 def sessions_create(payload: SessionCreate) -> dict[str, Any]:
     return database.create_session(payload.title.strip(), payload.event.strip())
+
+
+@app.delete("/api/sessions/{session_id}")
+def sessions_delete(session_id: str) -> dict[str, bool]:
+    try:
+        deleted = database.delete_session(session_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Seção não encontrada.")
+    return {"deleted": True}
 
 
 @app.get("/api/sessions/{session_id}")
