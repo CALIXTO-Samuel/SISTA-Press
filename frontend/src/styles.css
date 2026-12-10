@@ -76,3 +76,12 @@
 .source-link{display:inline-block;margin:12px 0;font-size:11px;overflow-wrap:anywhere}
 .import-claims{margin-top:13px;padding-top:13px;border-top:1px solid #293640}
 @media(max-width:700px){.claim-card-head,.evidence-head{align-items:flex-start;flex-direction:column}.claim-card .note-actions,.evidence-card .note-actions{align-items:flex-start;flex-direction:column}}
+
+.committee-question{margin:0}
+.question-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.question-head small{font-size:10px;color:#8798a4}
+.committee-question h3{font:700 14px Manrope,sans-serif;line-height:1.55;color:#e9f0f3;margin:13px 0 8px}
+.committee-question p{font-size:11px;line-height:1.7;color:#aebdc6;margin:0}
+.relevance.high{background:#472528;color:#f19a9d}
+.relevance.low{background:#26323a;color:#a6b4be}
+@media(max-width:700px){.question-head{align-items:flex-start;flex-direction:column}}
