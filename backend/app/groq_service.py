@@ -121,27 +121,49 @@ def analyze_note(content: str, category: str) -> dict[str, Any]:
 
 
 def _groq_chat_with_retry(client: Groq, **kwargs: Any) -> Any:
-    """Serializa chamadas de análise e aguarda o intervalo informado pela Groq em respostas 429."""
+    """Serializa chamadas, recupera uma falha de formato JSON e respeita limites 429."""
     import re
     import time
     from threading import Lock
 
     if not hasattr(_groq_chat_with_retry, "_lock"):
         _groq_chat_with_retry._lock = Lock()
-    for attempt in range(3):
+    request = dict(kwargs)
+    rate_attempt = 0
+    json_retry_used = False
+    while rate_attempt < 3:
         try:
             with _groq_chat_with_retry._lock:
-                return client.chat.completions.create(**kwargs)
+                return client.chat.completions.create(**request)
         except Exception as exc:
             message = str(exc)
-            limited = "429" in message or "rate limit" in message.lower() or "tokens per minute" in message.lower()
-            if not limited or attempt == 2:
+            lower_message = message.lower()
+            invalid_json = "json_validate_failed" in lower_message or "failed to validate json" in lower_message
+            if invalid_json and not json_retry_used:
+                json_retry_used = True
+                messages = [dict(item) for item in request.get("messages", [])]
+                strict_instruction = (
+                    "RECUPERAÇÃO DE FORMATO: retorne somente um objeto JSON válido, sem Markdown, "
+                    "sem cercas de código, sem comentários e sem texto externo. Respeite exatamente "
+                    "as chaves e os tipos solicitados. Não invente dados nem descarte silenciosamente segmentos."
+                )
+                system_index = next((i for i, item in enumerate(messages) if item.get("role") == "system"), None)
+                if system_index is not None:
+                    messages[system_index]["content"] = str(messages[system_index].get("content") or "") + " " + strict_instruction
+                else:
+                    messages.insert(0, {"role": "system", "content": strict_instruction})
+                request["messages"] = messages
+                if isinstance(request.get("max_tokens"), int):
+                    request["max_tokens"] = max(400, min(request["max_tokens"], 900))
+                continue
+            limited = "429" in message or "rate limit" in lower_message or "tokens per minute" in lower_message
+            if not limited or rate_attempt == 2:
                 raise
             match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s", message, re.IGNORECASE)
-            wait_seconds = float(match.group(1)) if match else min(8 * (attempt + 1), 30)
+            wait_seconds = float(match.group(1)) if match else min(8 * (rate_attempt + 1), 30)
+            rate_attempt += 1
             time.sleep(min(wait_seconds + 1.0, 60.0))
-    raise RuntimeError("A Groq não concluiu a análise após as tentativas de espera.")
-
+    raise RuntimeError("A Groq não concluiu a análise após as tentativas de recuperação e espera.")
 
 def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str, Any]:
     """Analisa todos os segmentos em blocos limitados, sem truncar silenciosamente o áudio."""
