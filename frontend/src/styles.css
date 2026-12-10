@@ -182,3 +182,11 @@
 .speaker-assignment time{flex:0 0 65px;color:var(--muted,#8b9aa4);font-variant-numeric:tabular-nums}
 .speaker-assignment select{width:100%;min-width:0}
 @media(max-width:700px){.speaker-assignment{grid-template-columns:1fr;gap:.35rem}.speaker-assignment select{max-width:none}}
+
+
+/* Seleção e medição de entrada do microfone */
+.microphone-setup{display:grid;gap:.6rem;margin:.9rem 0;padding:.85rem;border:1px solid var(--border,#263640);border-radius:10px}
+.microphone-setup .field{margin:0}
+.microphone-meter{height:9px;overflow:hidden;border-radius:99px;background:#25343d}
+.microphone-meter>div{height:100%;border-radius:inherit;background:#39b98a;transition:width .12s linear}
+.microphone-setup small{color:var(--muted,#8b9aa4);font-size:.72rem}
