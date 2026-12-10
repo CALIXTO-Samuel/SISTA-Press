@@ -384,7 +384,6 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
                 "speaker": item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"),
             }
             claims.append(claim)
-        claim_by_id = {item.get("id"): item.get("normalized_claim", "") for item in claims}
         evidence = [{
             "id": item.get("id"),
             "claim_id": item.get("claim_id"),
