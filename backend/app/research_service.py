@@ -67,28 +67,26 @@ def _groq_client() -> tuple[Groq, str]:
 
 
 def _json_response(response: Any) -> dict[str, Any]:
-    raw = response.choices[0].message.content or "{}"
+    raw = response.choices[0].message.content or ""
+    if not raw.strip():
+        raise RuntimeError("A IA retornou uma resposta vazia durante a investigação.")
     try:
         value = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise RuntimeError("A IA retornou JSON inválido durante a investigação.") from exc
+        raise RuntimeError("A IA retornou JSON inválido durante a investigação; os dados originais foram preservados.") from exc
     if not isinstance(value, dict):
         raise RuntimeError("A IA retornou uma estrutura inválida durante a investigação.")
     return value
 
 
+def _canonical_domain(url: str) -> str:
+    """Normaliza subdomínios técnicos como www2.camara.leg.br para comparar independência."""
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    return re.sub(r"^www[0-9]*\\.", "", host)
+
+
 def _extract_note_claims_from_text(content: str, category: str) -> list[dict[str, Any]]:
     client, model = _groq_client()
-    compact_sources = [
-        {
-            "titulo": item.get("title"),
-            "url": item.get("url"),
-            "dominio": item.get("domain"),
-            "conteudo_da_pagina": str(item.get("page_text") or "")[:1800],
-            "pagina_consultada": bool(item.get("page_fetched")),
-        }
-        for item in sources[:4]
-    ]
     response = _groq_completion_with_rate_limit_retry(
         client,
         model=model,
@@ -122,7 +120,7 @@ def _extract_note_claims_from_text(content: str, category: str) -> list[dict[str
     )
     items = _json_response(response).get("afirmacoes", [])
     if not isinstance(items, list):
-        return []
+        raise RuntimeError("A IA retornou um campo 'afirmacoes' fora do formato esperado; nenhuma afirmação foi descartada silenciosamente.")
     output: list[dict[str, Any]] = []
     for item in items[:12]:
         if not isinstance(item, dict):
@@ -149,8 +147,9 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
     allegations = payload.get("alegacoes") or []
     existing = database.list_claims(session_id) or []
     known = {
-        (item.get("transcription_id") or "", item.get("segment_index"), item.get("exact_quote", ""))
+        (item.get("transcription_id") or "", " ".join(str(item.get("normalized_claim") or "").casefold().split()))
         for item in existing
+        if item.get("transcription_id") == transcript["id"]
     }
     added = 0
     for item in allegations[:120]:
@@ -170,7 +169,7 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
             continue
         if quote and not any(quote in str(seg.get("text") or "") for seg in transcript.get("segments", [])):
             quote = ""
-        key = (transcript["id"], index if isinstance(index, int) else None, quote)
+        key = (transcript["id"], " ".join(normalized.casefold().split()))
         if key in known:
             continue
         verifiable = item.get("verificavel") is not False
@@ -489,7 +488,7 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
     }
     def domains_for(relation: str) -> set[str]:
         return {
-            urlparse(source.get("url", "")).netloc.lower().removeprefix("www.")
+            _canonical_domain(source.get("url", ""))
             for index, source in enumerate(sources)
             if source.get("page_fetched")
             and source.get("url")
@@ -549,19 +548,12 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
     sources: list[dict[str, str]] = []
     seen_domains: set[str] = set()
     for source in fetched_sources:
-        domain = (urlparse(source.get("url", "")).hostname or "").lower().removeprefix("www.")
+        domain = _canonical_domain(source.get("url", ""))
         if domain and domain not in seen_domains:
             sources.append(source)
             seen_domains.add(domain)
         if len(sources) >= 4:
             break
-    if len(sources) < 4:
-        for source in fetched_sources:
-            if source not in sources:
-                sources.append(source)
-            if len(sources) >= 4:
-                break
-
     if not sources:
         state = "Falha na pesquisa" if search_error else "Sem resultados"
         detail = (
@@ -625,7 +617,7 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
         excerpt_is_grounded = (
             isinstance(page_excerpt, str)
             and bool(page_excerpt)
-            and page_excerpt in (source.get("page_text") or source["snippet"])
+            and page_excerpt in (source.get("page_text") or "")
         )
         saved_excerpt = page_excerpt if excerpt_is_grounded else ""
         if source.get("page_fetched") and excerpt_is_grounded:
