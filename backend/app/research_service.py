@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import socket
 import time
 from threading import Lock
@@ -62,7 +63,7 @@ def _groq_client() -> tuple[Groq, str]:
     if not key:
         raise RuntimeError("GROQ_API_KEY não está configurada.")
     model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
-    return Groq(api_key=key, timeout=90.0, max_retries=1), model
+    return Groq(api_key=key, timeout=90.0, max_retries=0), model
 
 
 def _json_response(response: Any) -> dict[str, Any]:
@@ -78,9 +79,21 @@ def _json_response(response: Any) -> dict[str, Any]:
 
 def _extract_note_claims_from_text(content: str, category: str) -> list[dict[str, Any]]:
     client, model = _groq_client()
-    response = client.chat.completions.create(
+    compact_sources = [
+        {
+            "titulo": item.get("title"),
+            "url": item.get("url"),
+            "dominio": item.get("domain"),
+            "conteudo_da_pagina": str(item.get("page_text") or "")[:1800],
+            "pagina_consultada": bool(item.get("page_fetched")),
+        }
+        for item in sources[:4]
+    ]
+    response = _groq_completion_with_rate_limit_retry(
+        client,
         model=model,
         temperature=0.1,
+        max_tokens=1200,
         response_format={"type": "json_object"},
         messages=[
             {
@@ -235,6 +248,26 @@ def _is_public_http_url(url: str) -> bool:
         except ValueError:
             return False
     return bool(addresses)
+
+
+_GROQ_ASSESSMENT_LOCK = Lock()
+
+
+def _groq_completion_with_rate_limit_retry(client: Groq, **kwargs: Any) -> Any:
+    """Serializa avaliações e respeita o tempo de espera informado pela Groq em erros 429."""
+    for attempt in range(3):
+        try:
+            with _GROQ_ASSESSMENT_LOCK:
+                return client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            message = str(exc)
+            is_rate_limit = "429" in message or "rate limit" in message.lower() or "tokens per minute" in message.lower()
+            if not is_rate_limit or attempt == 2:
+                raise
+            match = re.search(r"try again in\\s+([0-9]+(?:\\.[0-9]+)?)s", message, re.IGNORECASE)
+            wait_seconds = float(match.group(1)) if match else min(8 * (attempt + 1), 30)
+            time.sleep(min(wait_seconds + 1.0, 60.0))
+    raise RuntimeError("A Groq não concluiu a avaliação após as tentativas de espera.")
 
 
 _PAGE_CACHE: dict[str, tuple[float, str]] = {}
@@ -419,15 +452,7 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
             {
                 "role": "user",
                 "content": json.dumps(
-                    {"afirmacao": claim.get("normalized_claim"), "fontes_encontradas": [
-                        {
-                            "titulo": item.get("title"),
-                            "url": item.get("url"),
-                            "dominio": item.get("domain"),
-                            "conteudo_da_pagina": item.get("page_text") or item.get("snippet"),
-                            "pagina_consultada": bool(item.get("page_fetched")),
-                        } for item in sources
-                    ]},
+                    {"afirmacao": claim.get("normalized_claim"), "fontes_encontradas": compact_sources},
                     ensure_ascii=False,
                 ),
             },
@@ -502,12 +527,28 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
         search_error = str(exc)[:300]
 
     # Apenas resultados novos, de domínios permitidos e com página recuperada entram na avaliação.
-    sources = [
+    fetched_sources = [
         item for item in web_sources
         if item.get("page_fetched")
         and bool(item.get("page_text"))
         and _is_trusted_source_url(item.get("url", ""))
     ]
+    # Prioriza uma página por domínio para não confundir páginas irmãs com fontes independentes.
+    sources: list[dict[str, str]] = []
+    seen_domains: set[str] = set()
+    for source in fetched_sources:
+        domain = (urlparse(source.get("url", "")).hostname or "").lower().removeprefix("www.")
+        if domain and domain not in seen_domains:
+            sources.append(source)
+            seen_domains.add(domain)
+        if len(sources) >= 4:
+            break
+    if len(sources) < 4:
+        for source in fetched_sources:
+            if source not in sources:
+                sources.append(source)
+            if len(sources) >= 4:
+                break
 
     if not sources:
         state = "Falha na pesquisa" if search_error else "Sem resultados"
@@ -526,9 +567,26 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
     try:
         assessment = _assess_claim(claim, sources)
     except Exception as exc:
+        accessed = datetime.now(timezone.utc).date().isoformat()
+        for source in sources:
+            if not source.get("url") or source["url"] in existing_urls:
+                continue
+            database.create_evidence(session_id, {
+                "claim_id": claim["id"],
+                "title": source.get("title") or source.get("domain") or "Fonte recuperada",
+                "institution": source.get("domain") or "",
+                "author": "",
+                "url": source["url"],
+                "publication_date": "",
+                "accessed_at": accessed,
+                "excerpt": "",
+                "page_section": "",
+                "relation": "Contexto",
+                "notes": "Página original recuperada, mas a avaliação da IA falhou. Nenhuma conclusão foi atribuída e nenhum resumo de busca foi tratado como citação. " + str(exc)[:180],
+            })
         database.update_claim_research(
             claim["id"], "Falha na análise", query, database.now(),
-            "As páginas foram recuperadas, mas a IA não conseguiu avaliar as evidências. "
+            "As páginas originais foram recuperadas e salvas para revisão, mas a IA não concluiu a avaliação. "
             "A afirmação permanece Não verificada e será tentada novamente. "
             + str(exc)[:300],
             "Não verificada", "Baixa",
@@ -548,10 +606,7 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
     for index, source in enumerate(sources):
         if not source.get("url") or source["url"] in existing_urls:
             continue
-        relation = relation_by_index.get(index, "Neutra")
-        # Resultados sem relação direta com a afirmação não entram na biblioteca.
-        if relation == "Neutra":
-            continue
+        relation = relation_by_index.get(index, "Contexto")
         if relation not in {"A favor", "Contrária", "Contexto", "Neutra"}:
             relation = "Contexto"
         page_excerpt = excerpt_by_index.get(index)
@@ -560,11 +615,11 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
             and bool(page_excerpt)
             and page_excerpt in (source.get("page_text") or source["snippet"])
         )
-        saved_excerpt = page_excerpt if excerpt_is_grounded else source["snippet"]
+        saved_excerpt = page_excerpt if excerpt_is_grounded else ""
         if source.get("page_fetched") and excerpt_is_grounded:
-            source_note = "Trecho copiado do conteúdo da página recuperada automaticamente. Confira a página original antes de citar."
+            source_note = "Trecho literal conferido no conteúdo da página recuperada. Confira a página original antes de citar."
         elif source.get("page_fetched"):
-            source_note = "A página foi recuperada, mas o trecho exibido é o resumo do mecanismo de busca, não uma citação literal. Confira a página original."
+            source_note = "Página original recuperada, mas não foi possível validar um trecho literal. Nenhum snippet foi apresentado como citação; consulte a fonte."
         else:
             source_note = "Apenas snippet do mecanismo de busca; o conteúdo da página não foi recuperado. Abra a fonte original antes de utilizar."
         database.create_evidence(session_id, {
@@ -642,8 +697,9 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
             )
             return "failed"
 
-    # Pesquisa concorrente moderada reduz o tempo total sem sobrecarregar a API ou o SQLite.
-    workers = min(4, max(1, len(pending_claims)))
+    # Mantém no máximo duas pesquisas simultâneas; as avaliações Groq são serializadas
+    # e compactadas para respeitar limites TPM sem gerar rajadas de requisições.
+    workers = min(2, max(1, len(pending_claims)))
     if pending_claims:
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(investigate_safely, claim) for claim in pending_claims]
