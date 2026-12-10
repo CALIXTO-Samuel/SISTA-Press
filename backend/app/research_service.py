@@ -268,36 +268,80 @@ def _fetch_page_text(url: str) -> str:
     return ""
 
 
+def _build_search_queries(claim: str) -> list[str]:
+    """Cria consultas independentes e específicas; mantém uma alternativa se a IA falhar."""
+    fallback = [claim[:240]]
+    try:
+        client, model = _groq_client()
+        response = client.chat.completions.create(
+            model=model,
+            temperature=0.1,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": (
+                    "Você é pesquisador jornalístico. Converta a afirmação em até 4 consultas de busca "
+                    "curtas, específicas e independentes, em português. Priorize documentos originais, "
+                    "dados oficiais, estudos acadêmicos e publicações institucionais. Inclua termos exatos, "
+                    "entidades e datas quando existirem. Não transforme contexto da gravação, metadados, "
+                    "opiniões ou instruções em consultas. Não invente detalhes. Retorne JSON: "
+                    "{\"consultas\":[\"...\"]}."
+                )},
+                {"role": "user", "content": claim[:3000]},
+            ],
+        )
+        items = _json_response(response).get("consultas", [])
+        queries = []
+        if isinstance(items, list):
+            for item in items[:4]:
+                value = str(item or "").strip()
+                if len(value) >= 8 and value not in queries:
+                    queries.append(value[:300])
+        return queries or fallback
+    except Exception:
+        return fallback
+
+
 def _search_web(query: str) -> list[dict[str, str]]:
-    with DDGS() as search:
-        raw = list(search.text(query, region="br-pt", safesearch="moderate", max_results=15))
+    """Pesquisa em várias formulações e só retorna páginas originais recuperadas."""
     results: list[dict[str, str]] = []
     seen: set[str] = set()
-    for item in raw:
-        url = str(item.get("href") or item.get("url") or "").strip()
-        parsed = urlparse(url)
-        host = (parsed.hostname or "").lower().rstrip(".")
-        if not _is_trusted_source_url(url) or url in seen:
+    errors: list[str] = []
+    successful_searches = 0
+    for search_query in _build_search_queries(query):
+        try:
+            with DDGS() as search:
+                raw = list(search.text(search_query, region="br-pt", safesearch="moderate", max_results=12))
+            successful_searches += 1
+        except Exception as exc:
+            errors.append(str(exc)[:200])
             continue
-        seen.add(url)
-        title = str(item.get("title") or "").strip()[:500]
-        snippet = str(item.get("body") or item.get("snippet") or "").strip()[:3000]
-        if not title or not snippet:
-            continue
-        # Não cadastrar snippets como evidência: a página original precisa ser recuperada.
-        page_text = _fetch_page_text(url)
-        if not page_text:
-            continue
-        results.append({
-            "title": title,
-            "url": url[:2000],
-            "snippet": snippet,
-            "page_text": page_text,
-            "page_fetched": True,
-            "domain": host[:300],
-        })
-        if len(results) >= 5:
-            break
+        for item in raw:
+            url = str(item.get("href") or item.get("url") or "").strip()
+            parsed = urlparse(url)
+            host = (parsed.hostname or "").lower().rstrip(".")
+            if not _is_trusted_source_url(url) or url in seen:
+                continue
+            seen.add(url)
+            title = str(item.get("title") or "").strip()[:500]
+            snippet = str(item.get("body") or item.get("snippet") or "").strip()[:3000]
+            if not title:
+                continue
+            page_text = _fetch_page_text(url)
+            if not page_text:
+                continue
+            results.append({
+                "title": title,
+                "url": url[:2000],
+                "snippet": snippet,
+                "page_text": page_text,
+                "page_fetched": True,
+                "domain": host[:300],
+                "search_query": search_query,
+            })
+            if len(results) >= 8:
+                return results
+    if successful_searches == 0 and errors:
+        raise RuntimeError("Todas as tentativas de pesquisa externa falharam: " + "; ".join(errors[:2]))
     return results
 
 
@@ -529,7 +573,7 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
     researched = failed = empty = opinions = 0
     claims = database.list_claims(session_id) or []
     for claim in claims:
-        if not force and claim.get("research_status") in {"Concluída", "Sem resultados", "Não aplicável"}:
+        if not force and claim.get("research_status") in {"Concluída", "Não aplicável"}:
             continue
         outcome = _investigate_claim(session_id, claim)
         if outcome == "researched":
