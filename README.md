@@ -370,28 +370,30 @@ A experiência desejada inclui:
 - Recuperação sem perder o arquivo original.
 - Identificação de falhas e trechos que precisam de revisão.
 
-### Áudios grandes — evolução planejada
+### Áudios grandes — processamento adaptativo
 
-Para arquivos acima do limite aceito pelo serviço de transcrição, a solução planejada é:
+Implementado na versão 0.20.0:
 
-1. Comprimir ou converter automaticamente para FLAC mono, 16 kHz, quando tecnicamente adequado.
-2. Verificar novamente o tamanho do arquivo.
-3. Dividir o áudio em partes menores se ainda ultrapassar o limite.
-4. Aplicar pequena sobreposição entre partes para reduzir cortes de palavras e frases.
-5. Transcrever cada parte.
-6. Reconstruir a sequência, ajustando os timestamps para a linha do tempo original.
-7. Reunir toda a transcrição antes de iniciar a análise editorial.
-8. Só então extrair argumentos, afirmações e iniciar a investigação.
+1. O áudio original é preservado no armazenamento local.
+2. Quando o FFmpeg está disponível, o backend cria uma cópia temporária FLAC mono a 16 kHz se isso reduzir o tamanho ou for necessário para respeitar o limite.
+3. O limite padrão por envio é 24.000.000 bytes, com margem em relação ao limite de 25 MB documentado para contas gratuitas da Groq.
+4. Se a cópia ainda exceder o limite, o backend divide o áudio em partes menores, com sobreposição de dois segundos.
+5. Cada parte é transcrita sequencialmente.
+6. Os timestamps são ajustados para a linha do tempo original e as duplicações exatas na região de sobreposição são removidas.
+7. A transcrição completa é salva antes do início da análise e da investigação.
+8. Os metadados de conversão, quantidade de partes e sobreposição ficam registrados junto à transcrição.
 
-A implementação deve respeitar os limites reais da API, validar os arquivos e evitar duplicar ou perder trechos durante a reconstrução. Essa capacidade não deve ser anunciada como pronta antes de ser implementada e testada.
+FFmpeg e FFprobe precisam estar instalados no computador para conversão e divisão automáticas. Sem esses programas, arquivos dentro do limite ainda podem ser enviados diretamente; arquivos acima do limite recebem uma mensagem explícita, sem truncamento silencioso. O limite pode ser ajustado em SISTA_GROQ_AUDIO_MAX_BYTES conforme a cota real da conta.
 
 ### Identificação de falantes
 
-A aplicação pode preservar rótulos de falantes informados pela equipe. A diarização automática confiável — identificar automaticamente quem falou e em que momento — continua sendo uma evolução separada. O sistema não deve inventar a identidade de uma voz.
+O cadastro persistente de falantes por sessão e a atribuição manual de cada segmento estão disponíveis. A equipe pode registrar nomes e funções, como mediação, posição a favor ou posição contrária, e reutilizá-los ao longo da sessão. A atribuição não modifica o texto literal.
+
+A diarização automática confiável — separar vozes sem intervenção humana — ainda não está implementada. O sistema não deve inferir identidade pessoal pela voz nem apresentar uma atribuição incerta como certa.
 
 ### Transcrição ao vivo
 
-A visão futura inclui uma experiência de transcrição progressiva, com gravação original preservada e segmentos provisórios/finais. A implementação atual não oferece transcrição ao vivo durante a fala.
+A Groq Whisper utilizada pelo projeto recebe arquivos para transcrição e não oferece streaming contínuo neste endpoint. A gravação pode ser feita no navegador e processada depois de encerrada; o processamento em partes de um arquivo longo não equivale a transcrição ao vivo.
 
 ## Relatórios, texto consolidado e perguntas
 
@@ -637,6 +639,7 @@ A Groq é utilizada para as tarefas de IA configuradas. A pesquisa externa é um
 - macOS ou Linux.
 - Node.js LTS e npm.
 - Python 3.11 ou superior.
+- FFmpeg e FFprobe para conversão e divisão automática de arquivos grandes (opcional para arquivos que já respeitam o limite da API).
 - Chave de API da Groq para utilizar transcrição e análise.
 
 ### 1. Configurar o ambiente
@@ -703,6 +706,10 @@ Os testes devem verificar não apenas se a aplicação abre, mas se o fluxo edit
 - Gerar perguntas relacionadas ao conteúdo substantivo da sessão.
 - Excluir áudio e dados derivados sem apagar registros independentes.
 - Recuperar informações após reiniciar o backend.
+- Verificar progresso, deduplicação e interrupção segura de tarefas persistidas.
+- Restaurar versões anteriores do relatório e do texto consolidado.
+- Atribuir falantes por segmento sem alterar o texto original.
+- Exportar relatórios e textos editoriais para PDF pela impressão do navegador.
 
 ### Testes específicos de argumentação
 
