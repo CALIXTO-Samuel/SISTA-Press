@@ -310,7 +310,16 @@ def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, 
     if transcript is None:
         raise HTTPException(status_code=404, detail="Transcrição não encontrada nesta sessão.")
     try:
-        analysis = analyze_transcription(transcript["text"], transcript.get("segments", []))
+        existing_analysis = (transcript.get("analysis") or {}).get("analysis") or {}
+        resume_state = existing_analysis if existing_analysis.get("analysis_complete") is False else None
+        analysis = analyze_transcription(
+            transcript["text"],
+            transcript.get("segments", []),
+            resume_state=resume_state,
+            checkpoint_callback=lambda checkpoint: database.save_transcription_analysis(
+                transcription_id, checkpoint
+            ),
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=502,
