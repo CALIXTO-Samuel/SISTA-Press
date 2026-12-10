@@ -249,6 +249,10 @@ async def transcription_file(
                 database.delete_transcription(session_id, saved["id"])
                 raise RuntimeError("Sessão ou transcrição não encontrada ao salvar o áudio.")
             result["saved_audio_id"] = audio_record["id"]
+            # A investigação é enfileirada no backend, não pela aba do navegador.
+            # Assim, atualizar a página durante a transcrição não interrompe o fluxo.
+            investigation = _start_investigation_job(session_id)
+            result["investigation_job_id"] = investigation.get("job_id", "")
         return result
 
     return jobs.submit("transcricao_audio", session_id, work)
@@ -290,6 +294,9 @@ def sessions_save_manual_transcription(
     if result is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
     result["source"] = "manual"
+    if os.getenv("GROQ_API_KEY"):
+        investigation = _start_investigation_job(session_id)
+        result["investigation_job_id"] = investigation.get("job_id", "")
     return result
 
 
