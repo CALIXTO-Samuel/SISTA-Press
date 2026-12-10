@@ -49,7 +49,6 @@ def _retry_after_seconds(exc: Exception, attempt: int) -> float:
         if match:
             return max(0.1, float(match.group(1)))
 
-    # Alguns erros retornam durações como 1m2.5s.
     match = re.search(r"try again in\s+(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s)?", message, re.IGNORECASE)
     if match and (match.group(1) or match.group(2)):
         return max(0.1, int(match.group(1) or 0) * 60 + float(match.group(2) or 0))
@@ -68,6 +67,17 @@ def _retry_after_seconds(exc: Exception, attempt: int) -> float:
         if match:
             return max(0.1, float(match.group(1)))
     return min(2 ** (attempt + 1), 60.0) + random.uniform(0.1, 0.8)
+
+
+def _is_json_format_validation_error(exc: Exception) -> bool:
+    """Detecta rejeição do modo JSON pelo gateway, sem confundir com JSON inválido gerado pelo modelo."""
+    message = str(exc).lower()
+    status = getattr(exc, "status_code", None)
+    return (
+        status == 400
+        or "json_validate_failed" in message
+        or "failed to validate json" in message
+    ) and ("json_validate_failed" in message or "failed to validate json" in message)
 
 
 def _reserve_budget(estimated_tokens: int, budget: int, interval: float) -> None:
@@ -100,32 +110,38 @@ def _reserve_budget(estimated_tokens: int, budget: int, interval: float) -> None
 
 
 def groq_chat_completion(client: Any, **kwargs: Any) -> Any:
-    """Fila global: serializa chamadas, reserva TPM e retenta 429 sem perder a tarefa."""
-    global _LAST_CALL_AT
+    """Fila global com reserva TPM, retentativa de 429 e fallback controlado do modo JSON."""
     limit, factor, interval, attempts = _settings()
     safe_budget = max(1, int(limit * factor))
     estimated_tokens = estimate_request_tokens(kwargs)
 
-    # O lock cobre reserva e chamada para que módulos diferentes não disparem
-    # requisições simultâneas usando filas independentes.
+    # Serializa a reserva e a chamada para que módulos diferentes compartilhem a mesma cota.
     with _LOCK:
         _reserve_budget(estimated_tokens, safe_budget, interval)
         reservation_at = _RESERVATIONS[-1][0]
-        for attempt in range(attempts):
+        request_kwargs = dict(kwargs)
+        json_mode_fallback_used = False
+        rate_limit_attempt = 0
+
+        while rate_limit_attempt < attempts:
             try:
-                response = client.chat.completions.create(**kwargs)
+                response = client.chat.completions.create(**request_kwargs)
                 usage = getattr(response, "usage", None)
-                actual = None
-                if usage is not None:
+                if usage is not None and _RESERVATIONS:
                     prompt = getattr(usage, "prompt_tokens", None)
                     completion = getattr(usage, "completion_tokens", None)
                     if isinstance(prompt, int) and isinstance(completion, int):
-                        actual = max(1, prompt + completion)
-                if actual is not None and _RESERVATIONS:
-                    created_at, _ = _RESERVATIONS[-1]
-                    _RESERVATIONS[-1] = (created_at, actual)
+                        created_at, _ = _RESERVATIONS[-1]
+                        _RESERVATIONS[-1] = (created_at, max(1, prompt + completion))
                 return response
             except Exception as exc:
+                if not json_mode_fallback_used and request_kwargs.get("response_format") and _is_json_format_validation_error(exc):
+                    # Os prompts do SISTA já exigem JSON explicitamente. O parser e a validação
+                    # estrutural no serviço continuam obrigatórios após este fallback.
+                    request_kwargs.pop("response_format", None)
+                    json_mode_fallback_used = True
+                    continue
+
                 message = str(exc).lower()
                 limited = (
                     "429" in message
@@ -133,15 +149,16 @@ def groq_chat_completion(client: Any, **kwargs: Any) -> Any:
                     or "tokens per minute" in message
                     or "requests per minute" in message
                 )
-                if not limited or attempt + 1 >= attempts:
+                if not limited:
                     raise
-                wait_seconds = _retry_after_seconds(exc, attempt)
-                time.sleep(wait_seconds)
-                # Se a espera atravessar a janela móvel, reservar novamente o TPM
-                # antes da próxima tentativa para não liberar consumo recém-feito.
+                rate_limit_attempt += 1
+                if rate_limit_attempt >= attempts:
+                    raise
+                time.sleep(_retry_after_seconds(exc, rate_limit_attempt - 1))
                 if time.monotonic() - reservation_at >= 60.0:
                     _reserve_budget(estimated_tokens, safe_budget, interval)
                     reservation_at = _RESERVATIONS[-1][0]
+
         raise RuntimeError("A Groq não concluiu a chamada após as tentativas configuradas.")
 
 
