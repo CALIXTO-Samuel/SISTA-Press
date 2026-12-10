@@ -20,7 +20,7 @@ from groq import Groq
 from .groq_runtime import groq_chat_completion
 from .edition_context import add_edition_context
 
-from . import database
+from . import database, jobs
 from .groq_service import analyze_note, analyze_transcription, create_consolidated_text
 
 
@@ -645,8 +645,14 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
     new_claims = 0
     analyzed_transcripts = 0
     analyzed_notes = 0
+    transcripts = session.get("transcriptions", [])
+    jobs.progress(4, "Preparando transcrições e registros")
 
-    for transcript in session.get("transcriptions", []):
+    for transcript_index, transcript in enumerate(transcripts, start=1):
+        jobs.progress(
+            5 + int(25 * (transcript_index - 1) / max(1, len(transcripts))),
+            f"Analisando transcrição {transcript_index} de {len(transcripts)}",
+        )
         saved_analysis = transcript.get("analysis") or {}
         analysis_payload = saved_analysis.get("analysis") or {}
         analysis_version = analysis_payload.get("analysis_version", 0)
@@ -670,7 +676,11 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
         new_claims += _extract_transcript_claims(session_id, transcript)
 
     notes = database.list_notes(session_id) or []
-    for note in notes:
+    for note_index, note in enumerate(notes, start=1):
+        jobs.progress(
+            30 + int(10 * (note_index - 1) / max(1, len(notes))),
+            f"Analisando anotação {note_index} de {len(notes)}",
+        )
         if not note.get("ai_analysis"):
             analysis = analyze_note(note.get("content", ""), note.get("category", "observacao"))
             database.save_note_analysis(note["id"], analysis)
@@ -683,6 +693,7 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
         claim for claim in claims
         if force or claim.get("research_status") not in {"Concluída", "Não aplicável"}
     ]
+    jobs.progress(42, f"Preparando pesquisa de {len(pending_claims)} afirmação(ões)")
 
     def investigate_safely(claim: dict[str, Any]) -> str:
         try:
@@ -703,8 +714,12 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
     if pending_claims:
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(investigate_safely, claim) for claim in pending_claims]
-            for future in as_completed(futures):
+            for completed_index, future in enumerate(as_completed(futures), start=1):
                 outcome = future.result()
+                jobs.progress(
+                    45 + int(40 * completed_index / max(1, len(futures))),
+                    f"Investigando afirmações: {completed_index} de {len(futures)} concluídas",
+                )
                 if outcome == "researched":
                     researched += 1
                 elif outcome == "failed":
@@ -714,6 +729,7 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
                 elif outcome == "opinion":
                     opinions += 1
 
+    jobs.progress(88, "Consolidando o material editorial")
     consolidated_generated = False
     consolidation_error = ""
     refreshed_session = database.get_session(session_id)
@@ -733,6 +749,7 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
             # A falha do rascunho não apaga a análise nem a apuração já concluídas.
             consolidation_error = str(exc)[:350]
 
+    jobs.progress(98, "Finalizando e salvando resultados")
     return {
         "status": "completed",
         "analyzed_transcriptions": analyzed_transcripts,
