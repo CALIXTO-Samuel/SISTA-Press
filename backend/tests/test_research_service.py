@@ -452,6 +452,31 @@ class ResearchServiceTests(unittest.TestCase):
             research_service._canonical_domain("https://camara.leg.br/legin/lei"),
         )
 
+    def test_two_pages_from_camara_do_not_confirm_as_independent_sources(self):
+        payload = {
+            "status": "Confirmada",
+            "confianca": "Alta",
+            "justificativa": "Duas páginas parecem confirmar a afirmação.",
+            "relacoes": [
+                {"indice": 0, "relacao": "A favor", "trecho_relevante": "Institui a política."},
+                {"indice": 1, "relacao": "A favor", "trecho_relevante": "Institui a política."},
+            ],
+        }
+        response = SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False)))
+        ])
+        fake_client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kwargs: response))
+        )
+        sources = [
+            {"url": "https://www2.camara.leg.br/legin/lei", "page_fetched": True, "page_text": "Institui a política."},
+            {"url": "https://www.camara.leg.br/legin/norma", "page_fetched": True, "page_text": "Institui a política."},
+        ]
+        with patch.object(research_service, "_groq_client", return_value=(fake_client, "test-model")):
+            result = research_service._assess_claim({"normalized_claim": "A lei institui a política."}, sources)
+        self.assertEqual(result["status"], "Não verificada")
+        self.assertEqual(result["confidence"], "Baixa")
+
     def test_repeated_claims_in_same_transcript_are_deduplicated_by_normalized_text(self):
         session = database.create_session("Sessão duplicada", "SISTA IV")
         saved = database.save_transcription(session["id"], "fala.wav", {
