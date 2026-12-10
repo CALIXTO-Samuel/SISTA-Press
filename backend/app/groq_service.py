@@ -5,7 +5,7 @@ from typing import Any
 
 from groq import Groq
 
-from .groq_runtime import groq_chat_completion
+from .groq_runtime import GroqRequestTooLarge, groq_chat_completion
 
 
 def transcribe_audio(
@@ -155,7 +155,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         segment_text = str(item.get("text") or "")
         if not segment_text.strip():
             continue
-        parts = [segment_text[i:i + 10000] for i in range(0, len(segment_text), 9000)] or [segment_text]
+        parts = [segment_text[i:i + 9000] for i in range(0, len(segment_text), 8500)] or [segment_text]
         for part in parts:
             if current and current_chars + len(part) > 9000:
                 chunks.append(current)
@@ -202,32 +202,56 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
     )
 
     chunk_results: list[dict[str, Any]] = []
-    for chunk_number, chunk in enumerate(chunks, start=1):
-        response = _groq_chat_with_retry(
-            client,
-            model=model,
-            temperature=0.1,
-            max_tokens=900,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {"bloco": f"{chunk_number}/{len(chunks)}", "segmentos_com_indices_globais": chunk},
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-        )
-        raw = response.choices[0].message.content or "{}"
+
+    def process_chunk(chunk: list[dict[str, Any]], label: str, depth: int = 0) -> None:
         try:
+            response = _groq_chat_with_retry(
+                client,
+                model=model,
+                temperature=0.1,
+                max_tokens=900,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {
+                        "role": "user",
+                        "content": json.dumps(
+                            {"bloco": label, "segmentos_com_indices_globais": chunk},
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            )
+            choice = response.choices[0]
+            if getattr(choice, "finish_reason", None) == "length":
+                raise ValueError("A resposta atingiu o limite de saída e pode estar incompleta.")
+            raw = choice.message.content or ""
             result = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(f"A IA retornou JSON inválido no bloco {chunk_number}/{len(chunks)}.") from exc
-        if not isinstance(result, dict):
-            raise RuntimeError(f"A IA retornou estrutura inválida no bloco {chunk_number}/{len(chunks)}.")
-        chunk_results.append(result)
+            if not isinstance(result, dict):
+                raise ValueError("A IA retornou uma estrutura que não é um objeto JSON.")
+            chunk_results.append(result)
+            return
+        except (json.JSONDecodeError, ValueError, GroqRequestTooLarge) as exc:
+            if depth >= 6:
+                raise RuntimeError(f"Não foi possível concluir o bloco {label}, mesmo após dividi-lo: {exc}") from exc
+            if len(chunk) > 1:
+                midpoint = len(chunk) // 2
+                process_chunk(chunk[:midpoint], f"{label}.1", depth + 1)
+                process_chunk(chunk[midpoint:], f"{label}.2", depth + 1)
+                return
+            segment = chunk[0]
+            segment_text = str(segment.get("text") or "")
+            if len(segment_text) <= 1800:
+                raise RuntimeError(f"A IA não conseguiu devolver JSON completo para o trecho {label}: {exc}") from exc
+            midpoint = len(segment_text) // 2
+            overlap = min(180, max(0, midpoint // 10))
+            first = {**segment, "text": segment_text[:midpoint + overlap]}
+            second = {**segment, "text": segment_text[max(0, midpoint - overlap):]}
+            process_chunk([first], f"{label}.a", depth + 1)
+            process_chunk([second], f"{label}.b", depth + 1)
+
+    for chunk_number, chunk in enumerate(chunks, start=1):
+        process_chunk(chunk, f"{chunk_number}/{len(chunks)}")
 
     def merge_list(key: str, limit: int | None = None) -> list[Any]:
         merged: list[Any] = []
@@ -296,7 +320,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
 
     summaries = [str(item.get("resumo") or "").strip() for item in chunk_results if str(item.get("resumo") or "").strip()]
     normalized = {
-        "resumo": " ".join(summaries)[:7000],
+        "resumo": " ".join(summaries),
         "temas": [str(x)[:300] for x in merge_list("temas")],
         "argumentos": arguments,
         "perguntas_respostas": [item for item in merge_list("perguntas_respostas") if isinstance(item, dict)],
