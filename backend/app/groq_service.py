@@ -248,7 +248,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
 
 
 def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
-    """Integra todas as seções em um relatório geral, preservando a origem de cada registro."""
+    """Integra transcrições, anotações, afirmações, classificações e evidências de todas as seções."""
     combined_report: dict[str, Any] = {
         "title": "Relatório geral da cobertura",
         "event": "Cobertura completa",
@@ -256,27 +256,75 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
     }
     transcriptions: list[dict[str, Any]] = []
     notes: list[dict[str, Any]] = []
+
     for section in sections:
+        section_title = str(section.get("title") or "Seção sem título")
         report = section.get("report") or {}
+        report_data = {
+            key: value for key, value in report.items()
+            if key not in {"consolidated_text", "consolidated_updated_at"}
+        }
+        raw_claims = section.get("claims") or []
+        claims = [{
+            "afirmacao": item.get("normalized_claim", ""),
+            "citacao_original": item.get("exact_quote", ""),
+            "estado": item.get("status", "Não verificada"),
+            "confianca": item.get("confidence", ""),
+            "situacao_pesquisa": item.get("research_status", "Pendente"),
+            "justificativa": item.get("rationale", ""),
+            "consulta": item.get("research_query", ""),
+            "origem": item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"),
+            "claim_id": item.get("id"),
+        } for item in raw_claims[:80]]
+        claim_by_id = {item.get("id"): item.get("normalized_claim", "") for item in raw_claims}
+        evidence = [{
+            "afirmacao": claim_by_id.get(item.get("claim_id"), ""),
+            "titulo": item.get("title", ""),
+            "instituicao": item.get("institution", ""),
+            "url": item.get("url", ""),
+            "trecho": str(item.get("excerpt") or "")[:1200],
+            "relacao": item.get("relation", "Contexto"),
+            "observacao": item.get("notes", ""),
+        } for item in (section.get("evidence") or [])[:120]]
         combined_report["sections"].append({
-            "section": section.get("title"),
-            "event": section.get("event"),
-            "report_information": report,
+            "section": section_title,
+            "event": section.get("event", ""),
+            "informacoes_editoriais": report_data,
+            "afirmacoes_investigadas": claims,
+            "fontes_evidencia": evidence,
         })
-        for transcript in section.get("transcriptions", []):
+
+        for transcript in section.get("transcriptions") or []:
             transcriptions.append({
                 **transcript,
-                "filename": f"[{section.get('title')}] {transcript.get('filename', 'áudio')}",
+                "filename": f"[Seção: {section_title}] {transcript.get('filename') or 'Áudio'}",
             })
-        for note in section.get("notes", []):
+        for note in section.get("notes") or []:
             notes.append({
                 **note,
-                "content": f"[Seção: {section.get('title')}] {note.get('content', '')}",
+                "content": f"[Seção: {section_title}] {note.get('content') or ''}",
             })
-    if not transcriptions and not notes:
-        raise RuntimeError("Ainda não há transcrições ou anotações nas seções.")
-    return create_consolidated_text(combined_report, transcriptions, notes)
 
+    if not sections:
+        raise RuntimeError("Não há seções cadastradas para integrar.")
+    if not transcriptions and not notes and not any(item.get("informacoes_editoriais") for item in combined_report["sections"]):
+        raise RuntimeError("As seções ainda não possuem transcrições, anotações ou informações editoriais.")
+
+    # Limites explícitos evitam falhas por excesso de contexto sem excluir a origem das seções.
+    transcriptions = transcriptions[:30]
+    transcript_budget = 36000
+    if transcriptions:
+        per_transcript = max(1000, transcript_budget // len(transcriptions))
+        for item in transcriptions:
+            item["text"] = str(item.get("text") or "")[:per_transcript]
+    notes = notes[:100]
+    note_budget = 10000
+    if notes:
+        per_note = max(250, note_budget // len(notes))
+        for item in notes:
+            item["content"] = str(item.get("content") or "")[:per_note]
+
+    return create_consolidated_text(combined_report, transcriptions, notes)
 
 def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[str, Any]], notes: list[dict[str, Any]]) -> str:
     """Creates an editable editorial draft grounded only in the session material."""
@@ -315,9 +363,15 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
                     "como 'segundo anotação de campo' ou 'ponto ainda a confirmar' o que não estiver corroborado. "
                     "Preserve citações entre aspas somente quando forem trechos literais da transcrição. "
                     "Não copie a análise da IA como se fosse evidência; use-a apenas como apoio editorial. "
-                    "Organize em título, contexto, desenvolvimento, principais argumentos e questões pendentes. "
-                    "Se faltarem dados, omita a seção ou marque claramente o que precisa ser preenchido. "
-                    "Retorne apenas o texto final, sem comentários sobre o processo."
+                    "Organize em título, contexto, desenvolvimento, principais argumentos, checagem das afirmações e questões pendentes. "
+                    "Para cada afirmação investigada, preserve exatamente o estado informado nos dados e use um marcador "
+                    "no formato [[STATUS:Confirmada]], [[STATUS:Contradita]], [[STATUS:Divergente]], "
+                    "[[STATUS:Não verificada]] ou [[STATUS:Opinião]]. Nunca altere o estado por conta própria. "
+                    "Associe cada conclusão às fontes fornecidas, com instituição, título, URL e trecho disponível. "
+                    "Diferencie fontes favoráveis, contrárias e de contexto. Se a pesquisa falhou ou não encontrou fontes, "
+                    "declare isso sem concluir que a afirmação é falsa. Não invente referências nem diga que uma fonte foi consultada "
+                    "se isso não estiver nos dados. Não use tabelas; escreva em prosa natural, com parágrafos e subtítulos. "
+                    "Se faltarem dados, marque claramente o que precisa ser preenchido. Retorne apenas o texto final."
                 ),
             },
             {
