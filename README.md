@@ -4,7 +4,7 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.15.0
+## Estado atual — versão 0.16.0
 
 **Implementado:**
 - Interface React + TypeScript.
@@ -131,6 +131,13 @@ Cada anotação pode ser editada ou excluída na própria aba Anotações e obse
 - Avisos técnicos de simulação e teste não devem ser extraídos como afirmações jornalísticas.
 
 As classificações são resultados preliminares de apoio editorial. A ausência de resultados não prova falsidade, e toda conclusão deve ser conferida nas fontes originais.
+
+## Versão 0.16.0 — painel de cobertura e organização editorial
+
+- O Painel apresenta indicadores da sessão, etapas do fluxo, dados editoriais e atalhos contextuais.
+- A navegação mantém todos os módulos, agrupados por etapa para reduzir a sensação de excesso de abas.
+- Perguntas para a comitiva ficam na etapa final, depois das áreas de sessão, análise, apuração e edição.
+- A geração de perguntas foi restringida a questões substantivas sobre o tema debatido. Perguntas sobre participantes fictícios, simulações, autoria de áudios e testes do aplicativo são proibidas.
 
 ## Versão 0.15.0 — transcrição manual e identificação de falantes
 
