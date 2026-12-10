@@ -83,7 +83,12 @@ function App() {
     if (!response.ok) throw new Error("Não foi possível abrir a sessão.");
     const data: Session = await response.json();
     setCurrentSession(data);
-    setReport({ ...emptyReport, ...(data.report || {}) });
+    const loadedReport = { ...emptyReport, ...(data.report || {}) };
+    loadedReport.event = loadedReport.event || emptyReport.event;
+    loadedReport.location = loadedReport.location || emptyReport.location;
+    loadedReport.topic = loadedReport.topic || emptyReport.topic;
+    loadedReport.context = loadedReport.context || emptyReport.context;
+    setReport(loadedReport);
   }
 
   async function refreshSessions() {
@@ -347,7 +352,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão 0.18.0 · SQLite local</div>
+          <div className="version">Versão 0.19.0 · SQLite local</div>
         </div>
       </aside>
       <main className="main-area">
