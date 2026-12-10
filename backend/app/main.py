@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from threading import Lock
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 from typing import Any, Literal
 
 from dotenv import load_dotenv
@@ -19,9 +22,40 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.13.0",
+    version="0.14.0",
     description="API local para apoio à cobertura jornalística.",
 )
+
+# A investigação ocorre fora da requisição para a interface continuar responsiva.
+_INVESTIGATION_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="sista-investigation")
+_INVESTIGATION_LOCK = Lock()
+_INVESTIGATION_JOBS: dict[str, dict[str, Any]] = {}
+
+
+def _run_investigation_job(session_id: str, job_id: str, force: bool) -> None:
+    try:
+        result = investigate_session(session_id, force=force)
+        state = {"job_id": job_id, "status": "completed", "result": result, "error": ""}
+    except Exception as exc:
+        state = {"job_id": job_id, "status": "failed", "result": None,
+                 "error": str(exc)[:500] or "Falha durante a investigação."}
+    with _INVESTIGATION_LOCK:
+        current = _INVESTIGATION_JOBS.get(session_id)
+        if current and current.get("job_id") == job_id:
+            _INVESTIGATION_JOBS[session_id] = {**current, **state}
+
+
+def _start_investigation_job(session_id: str, force: bool = False) -> dict[str, Any]:
+    with _INVESTIGATION_LOCK:
+        current = _INVESTIGATION_JOBS.get(session_id)
+        if current and current.get("status") == "running":
+            return dict(current)
+        job_id = str(uuid4())
+        job = {"job_id": job_id, "status": "running", "result": None, "error": "",
+               "started_at": database.now()}
+        _INVESTIGATION_JOBS[session_id] = job
+        _INVESTIGATION_EXECUTOR.submit(_run_investigation_job, session_id, job_id, force)
+        return dict(job)
 
 origins = [
     item.strip()
@@ -101,7 +135,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.13.0",
+    return {"app_name": "SISTA Press", "version": "0.14.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
@@ -362,20 +396,33 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
 
 
 
-@app.post("/api/sessions/{session_id}/investigate")
+@app.post("/api/sessions/{session_id}/investigate", status_code=202)
 def session_investigate(session_id: str, force: bool = False) -> dict[str, Any]:
-    """Analisa materiais novos, extrai afirmações e pesquisa fontes externas."""
-    try:
-        return investigate_session(session_id, force=force)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="A investigação automática não foi concluída. Os registros originais foram preservados.",
-        ) from exc
+    """Inicia a investigação em segundo plano e retorna sem prender a interface."""
+    if not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(status_code=503, detail="Configure GROQ_API_KEY para ativar a investigação automática.")
+    if database.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return _start_investigation_job(session_id, force=force)
+
+
+@app.get("/api/sessions/{session_id}/investigation-status")
+def session_investigation_status(session_id: str) -> dict[str, Any]:
+    if database.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    with _INVESTIGATION_LOCK:
+        job = dict(_INVESTIGATION_JOBS.get(session_id) or {
+            "job_id": "", "status": "idle", "result": None, "error": ""
+        })
+    claims = database.list_claims(session_id) or []
+    evidence = database.list_evidence(session_id) or []
+    job["progress"] = {
+        "claims_total": len(claims),
+        "claims_researched": sum(1 for item in claims if item.get("research_status") == "Concluída"),
+        "claims_pending": sum(1 for item in claims if item.get("research_status") not in {"Concluída", "Não aplicável"}),
+        "evidence_total": len(evidence),
+    }
+    return job
 
 
 @app.get("/api/sessions/{session_id}/claims")
