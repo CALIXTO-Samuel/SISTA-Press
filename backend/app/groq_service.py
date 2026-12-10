@@ -31,6 +31,16 @@ def _merge_boundary_text(previous: str, following: str) -> str:
     return " ".join(left + right[overlap:])
 
 
+def _strip_overlap_prefix(previous: str, following: str) -> str:
+    import re
+    left, right = previous.split(), following.split()
+    norm = lambda value: re.sub(r"[^\\wÀ-ÿ]", "", value.casefold())
+    for size in range(min(20, len(left), len(right)), 0, -1):
+        if [norm(item) for item in left[-size:]] == [norm(item) for item in right[:size]]:
+            return " ".join(right[size:])
+    return following
+
+
 def _transcribe_one(client: Groq, model: str, filename: str, audio_bytes: bytes) -> dict[str, Any]:
     result = client.audio.transcriptions.create(
         file=(filename, audio_bytes),
@@ -142,6 +152,12 @@ def _transcribe_chunked(
                 item["start"] += offset
             if item["end"] is not None:
                 item["end"] += offset
+            if merged_segments and item["start"] is not None:
+                previous = merged_segments[-1]
+                if previous["end"] is not None and item["start"] <= previous["end"] + 0.3:
+                    item["text"] = _strip_overlap_prefix(previous["text"], item["text"])
+            if not item["text"].strip():
+                continue
             normalized = " ".join(item["text"].casefold().split())
             duplicate = any(
                 normalized and normalized == " ".join(old["text"].casefold().split())
