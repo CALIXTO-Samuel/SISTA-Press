@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -18,7 +19,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.12.0",
+    version="0.13.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -100,7 +101,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.12.0",
+    return {"app_name": "SISTA Press", "version": "0.13.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
@@ -167,11 +168,11 @@ async def transcription_file(
     data = await file.read()
     if not data:
         raise HTTPException(status_code=400, detail="O arquivo está vazio.")
-    if len(data) > 24 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="O arquivo excede o limite inicial de 24 MiB.")
+    if len(data) > 95 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="O arquivo excede o limite seguro de 95 MiB aceito pelo SISTA Press.")
 
     try:
-        result = transcribe_audio(filename, data)
+        result = await run_in_threadpool(transcribe_audio, filename, data)
     except Exception as exc:
         raise HTTPException(
             status_code=502,
