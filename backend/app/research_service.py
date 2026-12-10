@@ -264,7 +264,7 @@ def _groq_completion_with_rate_limit_retry(client: Groq, **kwargs: Any) -> Any:
             is_rate_limit = "429" in message or "rate limit" in message.lower() or "tokens per minute" in message.lower()
             if not is_rate_limit or attempt == 2:
                 raise
-            match = re.search(r"try again in\\s+([0-9]+(?:\\.[0-9]+)?)s", message, re.IGNORECASE)
+            match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s", message, re.IGNORECASE)
             wait_seconds = float(match.group(1)) if match else min(8 * (attempt + 1), 30)
             time.sleep(min(wait_seconds + 1.0, 60.0))
     raise RuntimeError("A Groq não concluiu a avaliação após as tentativas de espera.")
@@ -658,10 +658,10 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
         saved_analysis = transcript.get("analysis") or {}
         analysis_payload = saved_analysis.get("analysis") or {}
         analysis_version = analysis_payload.get("analysis_version", 0)
-        if not saved_analysis or analysis_version < 3:
+        if not saved_analysis or analysis_version < 4:
             # Atualiza uma única vez análises antigas para aplicar as regras atuais de extração.
             analysis = analyze_transcription(transcript.get("text", ""), transcript.get("segments", []))
-            analysis["analysis_version"] = 3
+            analysis["analysis_version"] = 4
             if saved_analysis:
                 database.delete_claims_for_transcription(session_id, transcript["id"])
             database.save_transcription_analysis(transcript["id"], analysis)
