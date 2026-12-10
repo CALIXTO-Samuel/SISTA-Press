@@ -147,6 +147,13 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
         index = item.get("segmento_indice")
         if len(normalized) < 8:
             continue
+        normalized_lower = normalized.casefold()
+        if any(marker in normalized_lower for marker in (
+            "esta é uma simulação", "simulação criada por inteligência artificial",
+            "para testar um sistema de transcrição", "teste de transcrição",
+            "material criado para testar o aplicativo", "gravação simulada",
+        )):
+            continue
         if quote and not any(quote in str(seg.get("text") or "") for seg in transcript.get("segments", [])):
             quote = ""
         key = (transcript["id"], index if isinstance(index, int) else None, quote)
@@ -270,7 +277,13 @@ def _fetch_page_text(url: str) -> str:
 
 def _build_search_queries(claim: str) -> list[str]:
     """Cria consultas independentes e específicas; mantém uma alternativa se a IA falhar."""
-    fallback = [claim[:240]]
+    words = [word for word in claim.split() if len(word) > 3]
+    phrase = " ".join(words[:9])[:180]
+    fallback = list(dict.fromkeys([
+        claim[:240],
+        f'"{phrase}"' if phrase else claim[:240],
+        (claim[:180] + " dados oficiais estudo relatório").strip(),
+    ]))[:3]
     try:
         client, model = _groq_client()
         response = client.chat.completions.create(
@@ -292,7 +305,7 @@ def _build_search_queries(claim: str) -> list[str]:
         items = _json_response(response).get("consultas", [])
         queries = []
         if isinstance(items, list):
-            for item in items[:4]:
+            for item in items[:3]:
                 value = str(item or "").strip()
                 if len(value) >= 8 and value not in queries:
                     queries.append(value[:300])
@@ -302,48 +315,62 @@ def _build_search_queries(claim: str) -> list[str]:
 
 
 def _search_web(query: str) -> list[dict[str, str]]:
-    """Pesquisa em várias formulações e só retorna páginas originais recuperadas."""
+    """Pesquisa em mais de um mecanismo e recupera páginas originais de fontes permitidas."""
     results: list[dict[str, str]] = []
-    seen: set[str] = set()
+    seen_urls: set[str] = set()
+    seen_domains: set[str] = set()
     errors: list[str] = []
     successful_searches = 0
-    for search_query in _build_search_queries(query):
-        try:
-            with DDGS() as search:
-                raw = list(search.text(search_query, region="br-pt", safesearch="moderate", max_results=12))
-            successful_searches += 1
-        except Exception as exc:
-            errors.append(str(exc)[:200])
-            continue
-        for item in raw:
-            url = str(item.get("href") or item.get("url") or "").strip()
-            parsed = urlparse(url)
-            host = (parsed.hostname or "").lower().rstrip(".")
-            if not _is_trusted_source_url(url) or url in seen:
-                continue
-            seen.add(url)
-            title = str(item.get("title") or "").strip()[:500]
-            snippet = str(item.get("body") or item.get("snippet") or "").strip()[:3000]
-            if not title:
-                continue
-            page_text = _fetch_page_text(url)
-            if not page_text:
-                continue
-            results.append({
-                "title": title,
-                "url": url[:2000],
-                "snippet": snippet,
-                "page_text": page_text,
-                "page_fetched": True,
-                "domain": host[:300],
-                "search_query": search_query,
-            })
-            if len(results) >= 8:
-                return results
-    if successful_searches == 0 and errors:
-        raise RuntimeError("Todas as tentativas de pesquisa externa falharam: " + "; ".join(errors[:2]))
-    return results
+    queries = _build_search_queries(query)
 
+    for search_query in queries:
+        for backend in ("auto", "bing", "brave"):
+            try:
+                with DDGS() as search:
+                    raw = list(search.text(
+                        search_query,
+                        region="br-pt",
+                        safesearch="moderate",
+                        max_results=10,
+                        backend=backend,
+                    ))
+                successful_searches += 1
+            except Exception as exc:
+                errors.append(f"{backend}: {str(exc)[:140]}")
+                continue
+
+            for item in raw:
+                url = str(item.get("href") or item.get("url") or "").strip()
+                if not url or url in seen_urls or not _is_trusted_source_url(url):
+                    continue
+                title = str(item.get("title") or "").strip()[:500]
+                if not title:
+                    continue
+                seen_urls.add(url)
+                parsed = urlparse(url)
+                host = (parsed.hostname or "").lower().rstrip(".")
+                page_text = _fetch_page_text(url)
+                if not page_text:
+                    continue
+                results.append({
+                    "title": title,
+                    "url": url[:2000],
+                    "snippet": str(item.get("body") or item.get("snippet") or "").strip()[:3000],
+                    "page_text": page_text,
+                    "page_fetched": True,
+                    "domain": host[:300],
+                    "search_query": search_query,
+                    "search_backend": backend,
+                })
+                seen_domains.add(host.removeprefix("www."))
+                if len(results) >= 8:
+                    return results
+            if len(results) >= 3 and len(seen_domains) >= 2:
+                break
+
+    if successful_searches == 0 and errors:
+        raise RuntimeError("Os mecanismos de pesquisa falharam: " + "; ".join(errors[:3]))
+    return results
 
 def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[str, Any]:
     client, model = _groq_client()
@@ -482,13 +509,15 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
 
     try:
         assessment = _assess_claim(claim, sources)
-    except Exception:
-        assessment = {
-            "status": "Não verificada",
-            "confidence": "Baixa",
-            "rationale": "Foram encontrados resultados, mas a análise das evidências falhou. Consulte as fontes originais.",
-            "relations": [],
-        }
+    except Exception as exc:
+        database.update_claim_research(
+            claim["id"], "Falha na análise", query, database.now(),
+            "As páginas foram recuperadas, mas a IA não conseguiu avaliar as evidências. "
+            "A afirmação permanece Não verificada e será tentada novamente. "
+            + str(exc)[:300],
+            "Não verificada", "Baixa",
+        )
+        return "failed"
     relation_by_index = {
         item.get("indice"): item.get("relacao")
         for item in assessment.get("relations", [])
