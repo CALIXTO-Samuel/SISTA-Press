@@ -51,7 +51,11 @@ def progress(percent: int, stage: str) -> None:
     job_id = getattr(_current_job, "job_id", None)
     if not job_id:
         return
-    _update(job_id, progress=max(0, min(99, int(percent))), stage=str(stage)[:180])
+    with database.connect() as db:
+        db.execute(
+            "UPDATE background_jobs SET progress=MAX(progress,?),stage=? WHERE id=? AND status='running'",
+            (max(0, min(99, int(percent))), str(stage)[:180], job_id),
+        )
 
 
 def _update(job_id: str, **values: Any) -> None:
