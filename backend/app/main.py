@@ -18,7 +18,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.11.0",
+    version="0.12.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -100,7 +100,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.10.0",
+    return {"app_name": "SISTA Press", "version": "0.12.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
@@ -249,6 +249,8 @@ def coverage_consolidate() -> dict[str, Any]:
         if section is None:
             continue
         section["notes"] = database.list_notes(item["id"]) or []
+        section["claims"] = database.list_claims(item["id"]) or []
+        section["evidence"] = database.list_evidence(item["id"]) or []
         sections.append(section)
     if not sections:
         raise HTTPException(status_code=404, detail="Nenhuma seção foi encontrada.")
