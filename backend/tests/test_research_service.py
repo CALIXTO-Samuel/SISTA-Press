@@ -131,7 +131,7 @@ class ResearchServiceTests(unittest.TestCase):
         }
         with patch.object(research_service, "_search_web", return_value=sources), patch.object(
             research_service, "_assess_claim", return_value=assessment
-        ):
+        ), patch.object(research_service, "create_consolidated_text", return_value="Rascunho automático"):
             result = research_service.investigate_session(session_id)
 
         claims = database.list_claims(session_id)
@@ -181,7 +181,8 @@ class ResearchServiceTests(unittest.TestCase):
         }
         with patch.object(research_service, "analyze_transcription", return_value=generated_analysis), \
              patch.object(research_service, "_search_web", return_value=sources), \
-             patch.object(research_service, "_assess_claim", return_value=assessment):
+             patch.object(research_service, "_assess_claim", return_value=assessment), \
+             patch.object(research_service, "create_consolidated_text", return_value="Rascunho automático"):
             result = research_service.investigate_session(session_id)
 
         loaded = database.get_session(session_id)
@@ -193,6 +194,8 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertEqual(loaded["transcriptions"][0]["analysis"]["analysis"]["argumentos"][0]["argumento"],
                          generated_analysis["argumentos"][0]["argumento"])
         self.assertEqual(claims[0]["status"], "Não verificada")
+        self.assertTrue(result["consolidated_text_generated"])
+        self.assertEqual(loaded["report"]["consolidated_text"], "Rascunho automático")
 
     def test_audio_analysis_normalizes_arguments_and_rejects_invalid_claim_quotes(self):
         response_payload = {
@@ -366,7 +369,8 @@ class ResearchServiceTests(unittest.TestCase):
             }],
         }
         with patch.object(research_service, "analyze_transcription", return_value=updated_analysis), \
-             patch.object(research_service, "_search_web", return_value=[]):
+             patch.object(research_service, "_search_web", return_value=[]), \
+             patch.object(research_service, "create_consolidated_text", return_value="Rascunho automático"):
             result = research_service.investigate_session(session_id)
 
         claims = database.list_claims(session_id)
