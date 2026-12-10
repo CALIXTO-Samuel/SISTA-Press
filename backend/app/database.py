@@ -53,6 +53,7 @@ def initialize() -> None:
             duration REAL,
             text TEXT NOT NULL,
             segments_json TEXT NOT NULL DEFAULT '[]',
+            processing_json TEXT NOT NULL DEFAULT '{}',
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_transcriptions_session
@@ -129,8 +130,31 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_evidence_session ON evidence(session_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_evidence_claim ON evidence(claim_id);
+        CREATE TABLE IF NOT EXISTS editorial_revisions (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK(kind IN ('report','consolidated')),
+            content_json TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_editorial_revisions_session
+            ON editorial_revisions(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS speakers (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(session_id,name)
+        );
+        CREATE INDEX IF NOT EXISTS idx_speakers_session ON speakers(session_id,name);
         """)
         # Lightweight migrations for databases created by earlier SISTA Press versions.
+        transcription_columns = {row["name"] for row in db.execute("PRAGMA table_info(transcriptions)").fetchall()}
+        if "processing_json" not in transcription_columns:
+            db.execute("ALTER TABLE transcriptions ADD COLUMN processing_json TEXT NOT NULL DEFAULT '{}'")
         claim_columns = {row["name"] for row in db.execute("PRAGMA table_info(claims)").fetchall()}
         migrations = {
             "source_note_id": "ALTER TABLE claims ADD COLUMN source_note_id TEXT REFERENCES notes(id) ON DELETE SET NULL",
@@ -207,6 +231,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     for item in transcripts:
         transcript = dict(item)
         transcript["segments"] = json.loads(transcript.pop("segments_json") or "[]")
+        transcript["processing"] = json.loads(transcript.pop("processing_json", "{}") or "{}")
         analysis_row = db.execute(
             "SELECT * FROM transcription_analyses WHERE transcription_id=?",
             (transcript["id"],),
@@ -221,10 +246,30 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     return result
 
 
+def _save_revision(db: sqlite3.Connection, session_id: str, kind: str, content: Any, label: str) -> None:
+    encoded = json.dumps(content, ensure_ascii=False, sort_keys=True)
+    previous = db.execute(
+        "SELECT content_json FROM editorial_revisions WHERE session_id=? AND kind=? ORDER BY created_at DESC LIMIT 1",
+        (session_id, kind),
+    ).fetchone()
+    if previous and previous["content_json"] == encoded:
+        return
+    db.execute(
+        "INSERT INTO editorial_revisions(id,session_id,kind,content_json,label,created_at) VALUES(?,?,?,?,?,?)",
+        (str(uuid4()), session_id, kind, encoded, label[:160], now()),
+    )
+
+
 def update_report(session_id: str, report: dict[str, Any]) -> bool:
     title = str(report.get("title") or "Cobertura sem título").strip()
     event = str(report.get("event") or "").strip()
     with connect() as db:
+        current = db.execute("SELECT report_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if current is None:
+            return False
+        old_report = json.loads(current["report_json"] or "{}")
+        if old_report and old_report != report:
+            _save_revision(db, session_id, "report", old_report, "Versão anterior das informações do relatório")
         cursor = db.execute(
             "UPDATE sessions SET title=?, event=?, report_json=?, updated_at=? WHERE id=?",
             (title, event, json.dumps(report, ensure_ascii=False), now(), session_id),
@@ -240,19 +285,20 @@ def save_transcription(session_id: str, filename: str, data: dict[str, Any]) -> 
             return None
         db.execute("""
             INSERT INTO transcriptions
-            (id,session_id,filename,model,language,duration,text,segments_json,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?)
+            (id,session_id,filename,model,language,duration,text,segments_json,processing_json,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)
         """, (
             transcript_id, session_id, filename, data.get("model", ""),
             data.get("language", "pt"), data.get("duration"),
             data.get("text", ""),
-            json.dumps(data.get("segments", []), ensure_ascii=False), timestamp,
+            json.dumps(data.get("segments", []), ensure_ascii=False),
+            json.dumps(data.get("processing", {}), ensure_ascii=False), timestamp,
         ))
         _invalidate_consolidated_text(db, session_id)
     return {"id": transcript_id, "session_id": session_id, "filename": filename,
             "model": data.get("model", ""), "language": data.get("language", "pt"),
             "duration": data.get("duration"), "text": data.get("text", ""),
-            "segments": data.get("segments", []), "created_at": timestamp}
+            "segments": data.get("segments", []), "processing": data.get("processing", {}), "created_at": timestamp}
 
 
 def _audio_directory() -> Path:
@@ -498,6 +544,9 @@ def save_consolidated_text(session_id: str, content: str) -> bool:
         if row is None:
             return False
         report = json.loads(row["report_json"] or "{}")
+        previous = report.get("consolidated_text")
+        if previous and previous != content:
+            _save_revision(db, session_id, "consolidated", previous, "Versão anterior do texto consolidado")
         report["consolidated_text"] = content
         report["consolidated_updated_at"] = now()
         db.execute(
@@ -505,6 +554,52 @@ def save_consolidated_text(session_id: str, content: str) -> bool:
             (json.dumps(report, ensure_ascii=False), now(), session_id),
         )
     return True
+
+
+def list_editorial_revisions(session_id: str, limit: int = 50) -> list[dict[str, Any]] | None:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        rows = db.execute(
+            "SELECT id,kind,label,created_at FROM editorial_revisions WHERE session_id=? ORDER BY created_at DESC LIMIT ?",
+            (session_id, max(1, min(limit, 100))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def restore_editorial_revision(session_id: str, revision_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        target = db.execute(
+            "SELECT * FROM editorial_revisions WHERE id=? AND session_id=?",
+            (revision_id, session_id),
+        ).fetchone()
+        current = db.execute(
+            "SELECT report_json FROM sessions WHERE id=?", (session_id,)
+        ).fetchone()
+        if target is None or current is None:
+            return None
+        report = json.loads(current["report_json"] or "{}")
+        if target["kind"] == "report":
+            old = json.loads(target["content_json"])
+            _save_revision(db, session_id, "report", report, "Versão salva antes de restaurar")
+            db.execute(
+                "UPDATE sessions SET title=?,event=?,report_json=?,updated_at=? WHERE id=?",
+                (str(old.get("title") or "Cobertura sem título"),
+                 str(old.get("event") or ""), json.dumps(old, ensure_ascii=False), now(), session_id),
+            )
+        else:
+            old_text = report.get("consolidated_text", "")
+            if old_text:
+                _save_revision(db, session_id, "consolidated", old_text, "Texto salvo antes de restaurar")
+            restored = json.loads(target["content_json"])
+            report["consolidated_text"] = str(restored or "")
+            report["consolidated_updated_at"] = now()
+            db.execute(
+                "UPDATE sessions SET report_json=?,updated_at=? WHERE id=?",
+                (json.dumps(report, ensure_ascii=False), now(), session_id),
+            )
+    return {"restored": True, "kind": target["kind"]}
 
 
 def delete_session_ai_analyses(session_id: str) -> bool:
@@ -754,3 +849,110 @@ def delete_evidence(session_id: str, evidence_id: str) -> bool:
                 (now(), row["claim_id"]),
             )
     return cursor.rowcount > 0
+
+
+def list_speakers(session_id: str) -> list[dict[str, Any]] | None:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        rows = db.execute(
+            "SELECT * FROM speakers WHERE session_id=? ORDER BY name COLLATE NOCASE",
+            (session_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_speaker(session_id: str, name: str, role: str = "") -> dict[str, Any] | None:
+    speaker_id, timestamp = str(uuid4()), now()
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        try:
+            db.execute(
+                "INSERT INTO speakers(id,session_id,name,role,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                (speaker_id, session_id, name.strip(), role.strip(), timestamp, timestamp),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Já existe um falante com esse nome nesta sessão.") from exc
+        row = db.execute("SELECT * FROM speakers WHERE id=?", (speaker_id,)).fetchone()
+    return dict(row)
+
+
+def delete_speaker(session_id: str, speaker_id: str) -> bool:
+    with connect() as db:
+        speaker = db.execute(
+            "SELECT name FROM speakers WHERE id=? AND session_id=?",
+            (speaker_id, session_id),
+        ).fetchone()
+        if speaker is None:
+            return False
+        rows = db.execute(
+            "SELECT id,segments_json FROM transcriptions WHERE session_id=?",
+            (session_id,),
+        ).fetchall()
+        for row in rows:
+            segments = json.loads(row["segments_json"] or "[]")
+            changed = False
+            for index, segment in enumerate(segments):
+                if segment.get("speaker_id") == speaker_id:
+                    db.execute(
+                        "UPDATE claims SET speaker='',updated_at=? WHERE transcription_id=? AND segment_index=?",
+                        (now(), row["id"], index),
+                    )
+                    segment.pop("speaker_id", None)
+                    segment.pop("speaker_name", None)
+                    changed = True
+            if changed:
+                db.execute(
+                    "UPDATE transcriptions SET segments_json=? WHERE id=?",
+                    (json.dumps(segments, ensure_ascii=False), row["id"]),
+                )
+        db.execute("DELETE FROM speakers WHERE id=? AND session_id=?", (speaker_id, session_id))
+        _invalidate_consolidated_text(db, session_id)
+    return True
+
+
+def assign_transcription_speakers(
+    session_id: str, transcription_id: str, assignments: dict[int, str]
+) -> dict[str, Any] | None:
+    with connect() as db:
+        row = db.execute(
+            "SELECT segments_json FROM transcriptions WHERE id=? AND session_id=?",
+            (transcription_id, session_id),
+        ).fetchone()
+        if row is None:
+            return None
+        speakers = {
+            item["id"]: item["name"]
+            for item in db.execute(
+                "SELECT id,name FROM speakers WHERE session_id=?", (session_id,)
+            ).fetchall()
+        }
+        for index, speaker_id in assignments.items():
+            if index < 0:
+                raise ValueError("Índice de segmento inválido.")
+            if speaker_id and speaker_id not in speakers:
+                raise ValueError("O falante selecionado não pertence a esta sessão.")
+        segments = json.loads(row["segments_json"] or "[]")
+        if any(index >= len(segments) for index in assignments):
+            raise ValueError("Um dos segmentos informados não existe nesta transcrição.")
+        for index, speaker_id in assignments.items():
+            if speaker_id:
+                segments[index]["speaker_id"] = speaker_id
+                segments[index]["speaker_name"] = speakers[speaker_id]
+            else:
+                segments[index].pop("speaker_id", None)
+                segments[index].pop("speaker_name", None)
+        db.execute(
+            "UPDATE transcriptions SET segments_json=? WHERE id=? AND session_id=?",
+            (json.dumps(segments, ensure_ascii=False), transcription_id, session_id),
+        )
+        for index, speaker_id in assignments.items():
+            db.execute(
+                "UPDATE claims SET speaker=?,updated_at=? WHERE transcription_id=? AND segment_index=?",
+                (speakers.get(speaker_id, ""), now(), transcription_id, index),
+            )
+        _invalidate_consolidated_text(db, session_id)
+    return {"saved": True, "segments": segments}

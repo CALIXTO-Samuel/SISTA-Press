@@ -5,9 +5,9 @@ import {
 } from "lucide-react";
 
 type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "questions" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
-type Segment = { start: number | null; end: number | null; text: string };
+type Segment = { start: number | null; end: number | null; text: string; speaker_id?:string; speaker_name?:string };
 type TranscriptAnalysis = { analysis_version?: number; resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string; classificacao?: string; justificativa_classificacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string; analysis_complete?: boolean; analysis_chunks?: number; analysis_chunks_completed?: number };
-type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
+type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; processing?: {converted_to_flac_mono_16khz?:boolean;chunk_count?:number;overlap_seconds?:number}; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
 type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
 type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
 type Session = { id: string; title: string; event: string; created_at: string; updated_at: string; transcription_count?: number; report?: Report; transcriptions?: Transcript[]; audio_files?: AudioFile[] };
@@ -16,8 +16,8 @@ type Evidence = { id: string; session_id: string; claim_id: string | null; title
 
 const API = "http://127.0.0.1:8000";
 const emptyReport: Report = {
-  title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "",
-  startTime: "", endTime: "", sessionType: "", committee: "", topic: "", agenda: "", objective: "", context: "",
+  title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "Centro Educacional São Tomás de Aquino",
+  startTime: "", endTime: "", sessionType: "", committee: "", topic: "DEPENDÊNCIA", agenda: "", objective: "", context: "SISTA IV 2027 — 21, 22 e 23 de maio de 2027. Tema oficial: DEPENDÊNCIA. Referência conceitual: Amartya Sen. O cenário divulgado destaca recursos, energia, tecnologia e alianças em negociações nas quais a autonomia pode depender da cooperação. A cobertura deve investigar assimetrias, alternativas, poder de negociação, concessões, acordos e distribuição de custos e benefícios, sem presumir posições nem antecipar conclusões.",
   participants: "", keyEvents: "", questions: "", answers: "", decisions: "", timeline: "", journalistNotes: "", editorialStatus: "em preparação",
 };
 const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -69,6 +69,13 @@ function App() {
   const [recordingConsent, setRecordingConsent] = useState(false);
   const [recordingError, setRecordingError] = useState("");
   const [recordingReady, setRecordingReady] = useState(false);
+  const [microphones,setMicrophones]=useState<{deviceId:string;label:string}[]>([]);
+  const [selectedMicrophone,setSelectedMicrophone]=useState("");
+  const [microphoneLevel,setMicrophoneLevel]=useState(0);
+  const [micTestActive,setMicTestActive]=useState(false);
+  const audioContextRef=useRef<AudioContext|null>(null);
+  const meterStreamRef=useRef<MediaStream|null>(null);
+  const meterFrameRef=useRef<number|null>(null);
   const [deletingAudioId, setDeletingAudioId] = useState("");
   const [audioDeleteError, setAudioDeleteError] = useState("");
   const [deletingSessionId, setDeletingSessionId] = useState("");
@@ -83,7 +90,12 @@ function App() {
     if (!response.ok) throw new Error("Não foi possível abrir a sessão.");
     const data: Session = await response.json();
     setCurrentSession(data);
-    setReport({ ...emptyReport, ...(data.report || {}) });
+    const loadedReport = { ...emptyReport, ...(data.report || {}) };
+    loadedReport.event = loadedReport.event || emptyReport.event;
+    loadedReport.location = loadedReport.location || emptyReport.location;
+    loadedReport.topic = loadedReport.topic || emptyReport.topic;
+    loadedReport.context = loadedReport.context || emptyReport.context;
+    setReport(loadedReport);
   }
 
   async function refreshSessions() {
@@ -230,13 +242,76 @@ function App() {
     }
   }
 
+  function stopMicrophoneMeter(stopTracks:boolean=true) {
+    if(meterFrameRef.current!==null){window.cancelAnimationFrame(meterFrameRef.current);meterFrameRef.current=null;}
+    if(stopTracks)meterStreamRef.current?.getTracks().forEach(track=>track.stop());
+    meterStreamRef.current=null;
+    if(audioContextRef.current){void audioContextRef.current.close().catch(()=>{});audioContextRef.current=null;}
+    setMicrophoneLevel(0);setMicTestActive(false);
+  }
+
+  function startMicrophoneMeter(stream:MediaStream) {
+    stopMicrophoneMeter(false);
+    meterStreamRef.current=stream;
+    try{
+      const context=new AudioContext();
+      const analyser=context.createAnalyser();analyser.fftSize=512;
+      const source=context.createMediaStreamSource(stream);source.connect(analyser);
+      const samples=new Uint8Array(analyser.fftSize);
+      audioContextRef.current=context;
+      let frame=0;
+      const draw=()=>{
+        analyser.getByteTimeDomainData(samples);
+        let energy=0;
+        for(const sample of samples){const value=(sample-128)/128;energy+=value*value;}
+        const rms=Math.sqrt(energy/samples.length);
+        if(frame++%6===0)setMicrophoneLevel(Math.max(0,Math.min(100,Math.round(rms*300))));
+        meterFrameRef.current=window.requestAnimationFrame(draw);
+      };
+      void context.resume();draw();setMicTestActive(true);
+    }catch{setMicrophoneLevel(0);}
+  }
+
+  async function refreshMicrophones() {
+    setRecordingError("");
+    try{
+      const permission=await navigator.mediaDevices.getUserMedia({audio:true});
+      permission.getTracks().forEach(track=>track.stop());
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      const inputs=devices.filter(device=>device.kind==="audioinput").map((device,index)=>({
+        deviceId:device.deviceId,label:device.label||"Microfone "+(index+1)
+      }));
+      setMicrophones(inputs);
+      if(selectedMicrophone&&!inputs.some(item=>item.deviceId===selectedMicrophone))setSelectedMicrophone("");
+    }catch(error){setRecordingError(error instanceof Error?error.message:"Não foi possível listar os microfones.");}
+  }
+
+  async function toggleMicrophoneTest() {
+    if(micTestActive){stopMicrophoneMeter(true);return;}
+    setRecordingError("");
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({
+        audio:{
+          ...(selectedMicrophone?{deviceId:{exact:selectedMicrophone}}:{}),
+          echoCancellation:false,noiseSuppression:false,autoGainControl:false
+        }
+      });
+      startMicrophoneMeter(stream);
+    }catch(error){setRecordingError(error instanceof Error?error.message:"Não foi possível testar o microfone.");}
+  }
+
   async function startRecording() {
     setRecordingError(""); setRecordingReady(false);
     if (!recordingConsent) { setRecordingError("Confirme a autorização da organização e informe as pessoas envolvidas antes de gravar."); return; }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setRecordingError("Este navegador não oferece suporte à gravação. Use a importação de arquivo."); return; }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      if(micTestActive)stopMicrophoneMeter(true);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        ...(selectedMicrophone?{deviceId:{exact:selectedMicrophone}}:{}),
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false
+      } });
       mediaStreamRef.current = stream;
+      startMicrophoneMeter(stream);
       const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recordingChunksRef.current = [];
@@ -251,11 +326,13 @@ function App() {
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a"); anchor.href = url; anchor.download = file.name; anchor.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        stopMicrophoneMeter(false);
         stream.getTracks().forEach(track => track.stop()); mediaStreamRef.current = null;
       };
       mediaRecorderRef.current = recorder; recorder.start(); setRecording(true);
     } catch (error) {
       setRecordingError(error instanceof Error ? error.message : "Não foi possível acessar o microfone.");
+      stopMicrophoneMeter(true);
       mediaStreamRef.current?.getTracks().forEach(track => track.stop()); mediaStreamRef.current = null;
     }
   }
@@ -265,6 +342,8 @@ function App() {
       mediaRecorderRef.current.stop(); setRecording(false);
     }
   }
+
+  useEffect(()=>()=>{stopMicrophoneMeter(true);},[]);
 
   async function deleteAudio(audioId: string, filename: string) {
     if (!currentSession) return;
@@ -318,15 +397,19 @@ function App() {
       body.append("file", audioFile);
       body.append("session_id", currentSession.id);
       const response = await fetch(`${API}/api/transcription/file`, { method: "POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Falha na transcrição.");
-      setTranscription(data);
-      setTranscriptionError("Transcrição salva. Análise e pesquisa iniciadas em segundo plano; você já pode adicionar outro áudio.");
-      const investigationResponse = await fetch(`${API}/api/sessions/${currentSession.id}/investigate`, { method: "POST" });
-      if (!investigationResponse.ok) {
-        const investigationError = await investigationResponse.json();
-        throw new Error("Transcrição salva, mas não foi possível iniciar a investigação: " + (investigationError.detail || "verifique a conexão e a configuração."));
+      const started = await response.json();
+      if (!response.ok) throw new Error(started.detail || "Não foi possível iniciar a transcrição.");
+      const completed = await waitForBackgroundJob(started.job_id);
+      if (completed.status !== "completed" || !completed.result) {
+        throw new Error(completed.error || "A transcrição não foi concluída.");
       }
+      const data = completed.result;
+      setTranscription(data);
+      setTranscriptionError(
+        data.investigation_job_id
+          ? "Transcrição salva. Análise e investigação foram enfileiradas automaticamente no servidor; você pode mudar de aba ou atualizar a página."
+          : "Transcrição salva. A investigação automática não foi iniciada; confira a configuração da Groq."
+      );
       await loadSession(currentSession.id);
       await refreshSessions();
     } catch (error) {
@@ -347,16 +430,23 @@ function App() {
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão 0.18.0 · SQLite local</div>
+          <div className="version">Versão 0.21.0 · SQLite local</div>
         </div>
       </aside>
       <main className="main-area">
         <header className="topbar"><div><span className="eyebrow">SISTA IV / CENTRAL DE IMPRENSA</span><h1>{activeLabel}</h1></div><div className="topbar-right"><span className="local-badge"><span className="dot online" />Ambiente local</span><button className="icon-button" aria-label="Configurações"><Settings2 size={18}/></button></div></header>
+        <BackgroundJobsStatus/>
         {workspaceLoading && <section className="content"><div className="coming-panel"><Activity size={24}/><h2>Carregando espaço de trabalho</h2><p>Conectando ao banco de dados local…</p></div></section>}
         {!workspaceLoading && apiStatus === "offline" && <section className="content"><div className="coming-panel"><CircleHelp size={24}/><h2>Servidor local indisponível</h2><p>Inicie o backend para acessar as sessões e os dados salvos.</p></div></section>}
         {!workspaceLoading && apiStatus === "online" && <>
           {tab === "overview" && <section className="content dashboard-content">
             <div className="welcome-row"><div><h2>Painel da cobertura</h2><p>Uma visão do que já foi registrado, do que está em análise e do que ainda precisa de atenção.</p></div><span className="draft-pill">VISÃO GERAL DA OPERAÇÃO</span></div>
+            <div className="edition-context-panel">
+              <div className="edition-context-heading"><span>EDIÇÃO 2027</span><strong>DEPENDÊNCIA</strong></div>
+              <p><strong>21, 22 e 23 de maio de 2027</strong> · Centro Educacional São Tomás de Aquino</p>
+              <p>Referência conceitual: Amartya Sen. Como as relações de dependência moldam, garantem ou privam a liberdade no cenário global?</p>
+              <small>Contexto editorial de referência. Não substitui a verificação dos fatos nem deve direcionar previamente as conclusões.</small>
+            </div>
             {currentSession ? <>
               <div className="dashboard-session-head"><div><span className="dashboard-kicker">SESSÃO EM FOCO</span><h3>{currentSession.title}</h3><p>{currentSession.event || "Evento não informado"} · Atualizada em {new Date(currentSession.updated_at).toLocaleString("pt-BR")}</p></div><button className="secondary-button" onClick={()=>setTab("sessions")}>Trocar sessão</button></div>
               <div className="dashboard-metrics">
@@ -403,11 +493,17 @@ function App() {
             <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação e associe o resultado à sessão selecionada.</p></div><button className="secondary-button" onClick={()=>setTab("transcript")}>Não tenho o áudio — inserir texto</button></div>
             <div className="notice"><ShieldCheck size={19}/><div><strong>Privacidade e envio</strong><p>O arquivo é enviado ao backend local e encaminhado à API Groq. Use somente gravações autorizadas. A transcrição será salva no banco local da sessão.</p></div></div>
             <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Gravar pelo microfone</h3><p>Gravação no navegador; ao parar, o arquivo será baixado no computador.</p></div></div>
+              <div className="microphone-setup">
+                <label className="field"><span>Microfone selecionado</span><select value={selectedMicrophone} disabled={recording} onChange={e=>setSelectedMicrophone(e.target.value)}><option value="">Microfone padrão do sistema</option>{microphones.map((device,index)=><option value={device.deviceId} key={device.deviceId||index}>{device.label}</option>)}</select></label>
+                <div className="button-row"><button className="text-link-button" disabled={recording} onClick={refreshMicrophones}>Atualizar microfones</button><button className="text-link-button" disabled={recording} onClick={toggleMicrophoneTest}>{micTestActive?"Encerrar teste":"Testar nível de áudio"}</button></div>
+                <div className="microphone-meter" role="progressbar" aria-label="Nível de entrada do microfone" aria-valuemin={0} aria-valuemax={100} aria-valuenow={microphoneLevel}><div style={{width:microphoneLevel+"%"}}/></div>
+                <small>{micTestActive?"Teste ativo; nenhum áudio está sendo gravado.":"Teste o nível antes de iniciar a gravação."}</small>
+              </div>
               <div className="recording-consent"><label><input type="checkbox" checked={recordingConsent} onChange={e=>setRecordingConsent(e.target.checked)} disabled={recording}/> Confirmo que a gravação foi autorizada e que as pessoas envolvidas foram informadas.</label></div>
               <div className="recording-controls"><span className={recording?"recording-indicator active":"recording-indicator"}>{recording?"Gravando agora":"Microfone parado"}</span>{!recording?<button className="secondary-button" disabled={!recordingConsent||!currentSession} onClick={startRecording}><Mic size={15}/> Iniciar gravação</button>:<button className="danger-button" onClick={stopRecording}>Parar e salvar gravação</button>}</div>
               {recordingReady&&<p className="helper-success">Arquivo baixado e selecionado abaixo para transcrição.</p>}{recordingError&&<p className="error-message">{recordingError}</p>}
             </div>
-            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 95 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className={transcriptionError.startsWith("Transcrição salva")?"helper-success":"error-message"}>{transcriptionError}</p>}</div>
+            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 95 MiB; compressão e divisão automática"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className={transcriptionError.startsWith("Transcrição salva")?"helper-success":"error-message"}>{transcriptionError}</p>}</div>
             <div className="form-section">
               <div className="form-section-title"><FolderOpen size={18}/><div><h3>Áudios salvos nesta sessão</h3><p>Arquivos mantidos na pasta local do SISTA Press. Excluir aqui remove também todos os dados derivados daquele áudio.</p></div></div>
               {(currentSession?.audio_files ?? []).length === 0
@@ -426,18 +522,19 @@ function App() {
                 </article>)}</div>
               </>}
             </div>
-            {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{transcription.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</div>}
+            {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite. {transcription.processing?.chunk_count&&transcription.processing.chunk_count>1?"Processado em "+transcription.processing.chunk_count+" trechos com sobreposição.":transcription.processing?.converted_to_flac_mono_16khz?"Cópia de processamento FLAC mono 16 kHz criada; o original foi preservado.":""}</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{transcription.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
-          {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Consulte transcrições feitas por áudio ou fornecidas diretamente em texto.</p></div></div>{currentSession&&<ManualTranscriptionForm sessionId={currentSession.id} groqConfigured={groqConfigured} onSaved={async()=>{await loadSession(activeSessionId);await refreshSessions();}}/>}{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Use o formulário acima ou importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model==="Texto fornecido manualmente"?"Transcrição manual":item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Sem marcação de tempo"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
+          {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Consulte transcrições feitas por áudio ou fornecidas diretamente em texto.</p></div></div>{currentSession&&<><ManualTranscriptionForm sessionId={currentSession.id} onSaved={async()=>{await loadSession(activeSessionId);await refreshSessions();}}/><SpeakerManager sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} onUpdated={()=>loadSession(currentSession.id)}/></>}{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Use o formulário acima ou importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model==="Texto fornecido manualmente"?"Transcrição manual":item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Sem marcação de tempo"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
           {tab === "questions" && <section className="content narrow"><div className="welcome-row"><div><h2>Perguntas para a comitiva</h2><p>A IA sugere perguntas de acompanhamento com base no que foi dito, no que ficou sem resposta e no que ainda precisa de comprovação.</p></div></div><QuestionsPanel sessionId={currentSession?.id??""} transcriptions={currentSession?.transcriptions??[]}/></section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
           {tab === "overall" && <section className="content narrow"><div className="welcome-row"><div><h2>Relatório geral da cobertura</h2><p>Integra todas as seções cadastradas, mantendo a identificação da origem dos áudios e das anotações.</p></div></div><OverallReportPanel groqConfigured={groqConfigured}/></section>}
-          {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
+          {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<><ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/><RevisionHistoryPanel sessionId={currentSession.id} kind="consolidated" onRestored={()=>loadSession(currentSession.id)}/></>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
           {tab === "report" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados editoriais associados à sessão selecionada.</p></div><span className="autosave">{saved==="saving"?"Salvando…":saved==="error"?"Falha ao salvar":"Salvo no SQLite"}</span></div>
             <div className="form-section"><div className="form-section-title"><FileText size={18}/><div><h3>Identificação</h3><p>Informações gerais da cobertura.</p></div></div><div className="form-grid">
               <Field label="Título do relatório" value={report.title} onChange={v=>setReport({...report,title:v})} wide/><Field label="Evento" value={report.event} onChange={v=>setReport({...report,event:v})}/><Field label="Data" type="date" value={report.date} onChange={v=>setReport({...report,date:v})}/><Field label="Local" value={report.location} onChange={v=>setReport({...report,location:v})}/><Field label="Horário de início" type="time" value={report.startTime} onChange={v=>setReport({...report,startTime:v})}/><Field label="Horário de encerramento" type="time" value={report.endTime} onChange={v=>setReport({...report,endTime:v})}/><Field label="Tipo de sessão" value={report.sessionType} onChange={v=>setReport({...report,sessionType:v})}/><Field label="Comissão / tribunal" value={report.committee} onChange={v=>setReport({...report,committee:v})}/><Field label="Tema central" value={report.topic} onChange={v=>setReport({...report,topic:v})} wide/><Field label="Pauta" value={report.agenda} onChange={v=>setReport({...report,agenda:v})} multiline/><Field label="Objetivo da sessão" value={report.objective} onChange={v=>setReport({...report,objective:v})} multiline/><Field label="Contexto histórico e institucional" value={report.context} onChange={v=>setReport({...report,context:v})} multiline wide/><Field label="Participantes, delegações e representantes" value={report.participants} onChange={v=>setReport({...report,participants:v})} multiline wide/><Field label="Principais acontecimentos" value={report.keyEvents} onChange={v=>setReport({...report,keyEvents:v})} multiline wide/><Field label="Perguntas levantadas" value={report.questions} onChange={v=>setReport({...report,questions:v})} multiline/><Field label="Respostas relevantes" value={report.answers} onChange={v=>setReport({...report,answers:v})} multiline/><Field label="Decisões e encaminhamentos" value={report.decisions} onChange={v=>setReport({...report,decisions:v})} multiline wide/><Field label="Cronologia dos acontecimentos" value={report.timeline} onChange={v=>setReport({...report,timeline:v})} multiline wide/><Field label="Observações do jornalista" value={report.journalistNotes} onChange={v=>setReport({...report,journalistNotes:v})} multiline wide/><label className="field"><span>Situação editorial</span><select value={report.editorialStatus} onChange={e=>setReport({...report,editorialStatus:e.target.value})}><option value="em preparação">Em preparação</option><option value="em revisão">Em revisão</option><option value="finalizado">Finalizado</option></select></label>
-            </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div>
+            </div></div><div className="form-footer"><span>Salvamento automático no banco de dados local.</span><div className="button-row"><button className="secondary-button" onClick={()=>window.print()}>Exportar PDF</button><button className="secondary-button" onClick={()=>{const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sista-press-relatorio.json";a.click();URL.revokeObjectURL(url);}}>Exportar dados</button></div></div>
+            {currentSession&&<RevisionHistoryPanel sessionId={currentSession.id} kind="report" onRestored={()=>loadSession(currentSession.id)}/>}
           </section>}
           {tab==="analysis"&&<section className="content narrow"><div className="welcome-row"><div><h2>Análise da IA</h2><p>Análises editoriais vinculadas às transcrições e aos trechos originais. O texto literal nunca é substituído.</p></div>{currentSession&&<button className="danger-button" onClick={async()=>{if(!window.confirm("Apagar todas as análises de IA desta sessão? Transcrições e anotações originais serão preservadas."))return;const r=await fetch(API+"/api/sessions/"+currentSession.id+"/ai-analyses",{method:"DELETE"});if(r.ok){await loadSession(currentSession.id);window.alert("Análises apagadas. Os registros originais foram preservados.");}else window.alert("Não foi possível apagar as análises.");}}>Apagar análises</button>}</div>{currentSession?<TranscriptionAnalysisPanel sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para analisar as transcrições."/>}</section>}
           {["factcheck","sources"].includes(tab)&&<section className="content"><div className="welcome-row"><div><h2>{activeLabel}</h2><p>{tab==="factcheck"?"A IA identifica argumentos e afirmações nos áudios, pesquisa as afirmações verificáveis e preenche esta área automaticamente.":"A IA registra automaticamente as fontes, trechos e relações encontrados durante a pesquisa das afirmações."}</p></div></div>{currentSession?<InvestigationPanel key={currentSession.id} sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} mode={tab as "factcheck"|"sources"} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para investigar afirmações e organizar evidências."/>}</section>}
@@ -454,6 +551,57 @@ function Field({label,value,onChange,type="text",multiline=false,wide=false}:{la
 }
 export default App;
 
+
+type Speaker={id:string;name:string;role:string};
+
+function SpeakerManager({sessionId,transcriptions,onUpdated}:{sessionId:string;transcriptions:Transcript[];onUpdated:()=>Promise<void>}) {
+  const [speakers,setSpeakers]=useState<Speaker[]>([]);
+  const [name,setName]=useState("");
+  const [role,setRole]=useState("");
+  const [busy,setBusy]=useState("");
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  async function load(){
+    const response=await fetch(API+"/api/sessions/"+sessionId+"/speakers");
+    if(!response.ok)throw new Error("Não foi possível carregar os falantes cadastrados.");
+    setSpeakers(await response.json());
+  }
+  useEffect(()=>{let active=true;fetch(API+"/api/sessions/"+sessionId+"/speakers").then(r=>r.ok?r.json():[]).then(data=>{if(active)setSpeakers(Array.isArray(data)?data:[]);}).catch(()=>{if(active)setError("Não foi possível carregar os falantes.");});return()=>{active=false;};},[sessionId]);
+  async function addSpeaker(){
+    if(name.trim().length<2||busy)return;
+    setBusy("add");setError("");setMessage("");
+    try{
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/speakers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:name.trim(),role:role.trim()})});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Não foi possível cadastrar o falante.");
+      setName("");setRole("");await load();setMessage("Falante cadastrado para esta sessão.");
+    }catch(e){setError(e instanceof Error?e.message:"Erro ao cadastrar falante.");}
+    finally{setBusy("");}
+  }
+  async function assign(transcriptionId:string,index:number,speakerId:string){
+    setBusy(transcriptionId+":"+index);setError("");setMessage("");
+    try{
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/transcriptions/"+transcriptionId+"/speakers",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({assignments:{[index]:speakerId}})});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Não foi possível salvar a identificação.");
+      await onUpdated();setMessage("Identificação salva. O texto literal não foi alterado.");
+    }catch(e){setError(e instanceof Error?e.message:"Erro ao salvar identificação.");}
+    finally{setBusy("");}
+  }
+  async function removeSpeaker(speaker:Speaker){
+    if(!window.confirm("Remover "+speaker.name+" desta sessão? As identificações associadas serão limpas, sem alterar o texto das transcrições."))return;
+    setBusy(speaker.id);setError("");
+    try{const response=await fetch(API+"/api/sessions/"+sessionId+"/speakers/"+speaker.id,{method:"DELETE"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Não foi possível remover o falante.");await load();await onUpdated();}
+    catch(e){setError(e instanceof Error?e.message:"Erro ao remover falante.");}
+    finally{setBusy("");}
+  }
+  return <div className="form-section speaker-manager">
+    <div className="form-section-title"><AudioLines size={18}/><div><h3>Falantes desta sessão</h3><p>Cadastre nomes e funções e atribua cada trecho manualmente. A Groq Whisper não identifica automaticamente a identidade de quem fala.</p></div></div>
+    <div className="form-grid"><label className="field"><span>Nome ou identificação</span><input value={name} maxLength={160} onChange={e=>setName(e.target.value)} placeholder="Ex.: Debatedora 1"/></label><label className="field"><span>Função ou posição</span><input value={role} maxLength={160} onChange={e=>setRole(e.target.value)} placeholder="Ex.: A favor / Contra / Mediação"/></label></div>
+    <div className="form-footer"><span>Os nomes ficam salvos nesta sessão e podem ser reutilizados.</span><button className="secondary-button" disabled={busy!==""||name.trim().length<2} onClick={addSpeaker}>{busy==="add"?"Salvando…":"Cadastrar falante"}</button></div>
+    {speakers.length>0&&<div className="speaker-roster">{speakers.map(speaker=><div className="revision-row" key={speaker.id}><div><strong>{speaker.name}</strong><small>{speaker.role||"Função não informada"}</small></div><button className="danger-button" disabled={busy!==""} onClick={()=>removeSpeaker(speaker)}>Remover</button></div>)}</div>}
+    {transcriptions.map(transcript=><div className="speaker-transcript" key={transcript.id}><h4>{transcript.filename}</h4>{(transcript.segments||[]).map((segment,index)=><label className="speaker-assignment" key={index}><span><time>{typeof segment.start==="number"?formatTime(segment.start):"Sem horário"}</time>{segment.text}</span><select value={segment.speaker_id||""} disabled={busy!==""||speakers.length===0} onChange={e=>void assign(transcript.id,index,e.target.value)}><option value="">Falante não identificado</option>{speakers.map(speaker=><option value={speaker.id} key={speaker.id}>{speaker.name}{speaker.role?" — "+speaker.role:""}</option>)}</select></label>)}</div>)}
+    {message&&<p className="helper-success">{message}</p>}{error&&<p className="error-message">{error}</p>}
+  </div>;
+}
 
 type Note = {
   id: string;
@@ -566,9 +714,11 @@ function NotesPanel({sessionId,groqConfigured,onChanged}:{sessionId:string;groqC
     setAnalyzing(noteId);setError("");
     try {
       const response=await fetch(`${API}/api/sessions/${sessionId}/notes/${noteId}/analyze`,{method:"POST"});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível analisar a anotação.");
-      setNotes(current=>current.map(note=>note.id===noteId?data:note));
+      const started=await response.json();
+      if(!response.ok)throw new Error(started.detail||"Não foi possível iniciar a análise.");
+      const completed=await waitForBackgroundJob(started.job_id);
+      if(completed.status!=="completed"||!completed.result)throw new Error(completed.error||"A análise da anotação não foi concluída.");
+      setNotes(current=>current.map(note=>note.id===noteId?completed.result:note));
     } catch(err) {setError(err instanceof Error?err.message:"Erro na análise.");}
     finally {setAnalyzing("");}
   }
@@ -664,8 +814,10 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
     setBusy(id);setError("");
     try {
       const response=await fetch(API+"/api/sessions/"+sessionId+"/transcriptions/"+id+"/analyze",{method:"POST"});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível analisar a transcrição.");
+      const started=await response.json();
+      if(!response.ok)throw new Error(started.detail||"Não foi possível iniciar a análise da transcrição.");
+      const completed=await waitForBackgroundJob(started.job_id);
+      if(completed.status!=="completed")throw new Error(completed.error||"A análise da transcrição não foi concluída.");
       await onUpdated();
     } catch(err) {setError(err instanceof Error?err.message:"Erro durante a análise.");}
     finally {setBusy("");}
@@ -698,20 +850,121 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
 
 
 
+type BackgroundJob = {job_id:string;kind:string;session_id:string|null;status:string;progress:number;stage:string;error:string;result:any;created_at:string};
+
+async function waitForBackgroundJob(jobId:string,onJob?:(job:BackgroundJob)=>void):Promise<BackgroundJob> {
+  const started=Date.now();
+  while(Date.now()-started<30*60*1000) {
+    const response=await fetch(API+"/api/jobs/"+encodeURIComponent(jobId));
+    if(!response.ok)throw new Error("Não foi possível consultar o andamento da tarefa.");
+    const job:BackgroundJob=await response.json();
+    onJob?.(job);
+    if(["completed","failed","interrupted"].includes(job.status))return job;
+    await new Promise(resolve=>window.setTimeout(resolve,1400));
+  }
+  throw new Error("A tarefa continua registrada, mas o acompanhamento excedeu o limite desta tela. Consulte o painel de tarefas.");
+}
+
+type EditorialRevision={id:string;kind:"report"|"consolidated";label:string;created_at:string};
+
+function RevisionHistoryPanel({sessionId,kind,onRestored}:{sessionId:string;kind:"report"|"consolidated";onRestored:()=>Promise<void>}) {
+  const [items,setItems]=useState<EditorialRevision[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState("");
+  const [error,setError]=useState("");
+  const refresh=async()=>{
+    const response=await fetch(API+"/api/sessions/"+sessionId+"/revisions");
+    if(!response.ok)throw new Error("Não foi possível carregar o histórico.");
+    const data=await response.json();
+    setItems((Array.isArray(data)?data:[]).filter((item:EditorialRevision)=>item.kind===kind));
+  };
+  useEffect(()=>{
+    let active=true;
+    fetch(API+"/api/sessions/"+sessionId+"/revisions").then(r=>r.ok?r.json():[]).then(data=>{
+      if(active)setItems((Array.isArray(data)?data:[]).filter((item:EditorialRevision)=>item.kind===kind));
+    }).catch(()=>{if(active)setError("Não foi possível carregar o histórico de versões.");}).finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[sessionId,kind]);
+  async function restore(item:EditorialRevision){
+    if(!window.confirm("Restaurar esta versão? O conteúdo atual será preservado no histórico antes da restauração."))return;
+    setBusy(item.id);setError("");
+    try{
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/revisions/"+item.id+"/restore",{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível restaurar a versão.");
+      await onRestored();await refresh();
+    }catch(e){setError(e instanceof Error?e.message:"Falha ao restaurar a versão.");}
+    finally{setBusy("");}
+  }
+  return <div className="form-section revision-history">
+    <div className="form-section-title"><FileText size={18}/><div><h3>Histórico de versões</h3><p>Versões anteriores são preservadas automaticamente antes das alterações.</p></div></div>
+    {loading?<p className="helper-warning">Carregando histórico…</p>:items.length===0?<p className="helper-warning">Ainda não há versões anteriores. O histórico será criado quando o conteúdo mudar.</p>:
+      <div className="revision-list">{items.map(item=><article className="revision-row" key={item.id}>
+        <div><strong>{item.label||"Versão anterior"}</strong><small>{new Date(item.created_at).toLocaleString("pt-BR")}</small></div>
+        <button className="secondary-button" disabled={busy!==""} onClick={()=>restore(item)}>{busy===item.id?"Restaurando…":"Restaurar"}</button>
+      </article>)}</div>}
+    {error&&<p className="error-message">{error}</p>}
+  </div>;
+}
+
+function BackgroundJobsStatus() {
+  const [jobs,setJobs]=useState<BackgroundJob[]>([]);
+  useEffect(()=>{
+    let active=true;
+    const refresh=async()=>{
+      try{const response=await fetch(API+"/api/jobs");if(response.ok){const data=await response.json();if(active)setJobs(Array.isArray(data)?data:[]);}}
+      catch{/* a próxima consulta tenta novamente */}
+    };
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(),1800);
+    return()=>{active=false;window.clearInterval(timer);};
+  },[]);
+  const running=jobs.filter(job=>["queued","running"].includes(job.status));
+  const recent=jobs.filter(job=>["failed","interrupted"].includes(job.status)).slice(0,2);
+  const label=(kind:string)=>({
+    relatorio_geral:"Relatório geral",texto_da_secao:"Texto da seção",
+    transcricao_audio:"Transcrição de áudio",analise_transcricao:"Análise de transcrição",
+    analise_anotacao:"Análise de anotação",investigacao:"Investigação e apuração"
+  }[kind]||kind.replaceAll("_"," "));
+  if(!running.length&&!recent.length)return null;
+  return <section className="background-jobs-panel" aria-live="polite">
+    {running.map(job=><div className="background-job-row" key={job.job_id}>
+      <span className="dot online"/><strong>{label(job.kind)}</strong>
+      <span>{job.stage||"Na fila"} · {job.progress||0}%</span>
+    </div>)}
+    {recent.map(job=><div className="background-job-row" key={job.job_id}>
+      <span className="dot"/><strong>{label(job.kind)}</strong>
+      <span>{job.status==="interrupted"?"Interrompida após reinício":job.error||"Falha"}</span>
+    </div>)}
+  </section>;
+}
+
 function OverallReportPanel({groqConfigured}:{groqConfigured:boolean}) {
   const [content,setContent]=useState("");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [sectionCount,setSectionCount]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    fetch(API+"/api/jobs").then(r=>r.ok?r.json():[]).then(async(data:BackgroundJob[])=>{
+      const latest=data.find(job=>job.kind==="relatorio_geral");
+      if(!active||!latest)return;
+      if(latest.status==="completed"&&latest.result){setContent(latest.result.content||"");setSectionCount(latest.result.sections_included||0);setMessage("Relatório geral recuperado do histórico de tarefas.");}
+      else if(["queued","running"].includes(latest.status)){setBusy(true);try{const done=await waitForBackgroundJob(latest.job_id);if(!active)return;if(done.status==="completed"&&done.result){setContent(done.result.content||"");setSectionCount(done.result.sections_included||0);setMessage("Relatório geral concluído. Revise antes de publicar.");}else setMessage(done.error||"A geração foi interrompida.");}catch(e){if(active)setMessage(e instanceof Error?e.message:"Falha ao acompanhar a tarefa.");}finally{if(active)setBusy(false);}}
+    }).catch(()=>{});
+    return()=>{active=false;};
+  },[]);
   async function generate() {
     setBusy(true);setMessage("");
     try {
       const response=await fetch(API+"/api/coverage/consolidate",{method:"POST"});
       const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível gerar o relatório geral.");
-      setContent(data.content||"");
-      setSectionCount(data.sections_included||0);
-      setMessage("Relatório geral gerado com "+(data.sections_included||0)+" seção(ões). Revise antes de publicar.");
+      if(!response.ok)throw new Error(data.detail||"Não foi possível iniciar o relatório geral.");
+      const done=await waitForBackgroundJob(data.job_id);
+      if(done.status!=="completed"||!done.result)throw new Error(done.error||"A geração do relatório não foi concluída.");
+      setContent(done.result.content||"");
+      setSectionCount(done.result.sections_included||0);
+      setMessage("Relatório geral gerado com "+(done.result.sections_included||0)+" seção(ões). Revise antes de publicar.");
     } catch(error) {
       setMessage(error instanceof Error?error.message:"Erro ao gerar o relatório geral.");
     } finally {setBusy(false);}
@@ -723,7 +976,7 @@ function OverallReportPanel({groqConfigured}:{groqConfigured:boolean}) {
   return <div className="form-section">
     <div className="form-section-title"><FileText size={18}/><div><h3>Documento integrado</h3><p>Reúne os materiais de todas as seções existentes no momento da geração.</p></div></div>
     <div className="form-footer"><span>{sectionCount?sectionCount+" seção(ões) incluída(s).":"O relatório ainda não foi gerado."}</span><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Integrando seções…":content?"Atualizar relatório geral":"Gerar relatório geral"}</button></div>
-    {content&&<><div className="consolidated-preview"><MarkdownContent source={content}/></div><div className="form-footer"><span>O relatório geral é um documento gerado sob demanda; os textos individuais das seções permanecem separados.</span><button className="secondary-button" onClick={copyText}>Copiar relatório</button></div></>}
+    {content&&<><div className="consolidated-preview"><MarkdownContent source={content}/></div><div className="form-footer"><span>O relatório geral é um documento gerado sob demanda; os textos individuais das seções permanecem separados.</span><div className="button-row"><button className="secondary-button" onClick={()=>window.print()}>Exportar PDF</button><button className="secondary-button" onClick={copyText}>Copiar relatório</button></div></div></>}
     {message&&<p className={message.includes("não foi")||message.includes("Erro")?"error-message":"helper-success"}>{message}</p>}
     {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY para gerar o relatório geral.</p>}
     <small className="editorial-disclaimer">A geração inclui todas as seções cadastradas naquele momento. Se novas seções, transcrições ou anotações forem adicionadas, gere novamente para incorporá-las. O relatório é um rascunho editorial e exige revisão humana.</small>
@@ -734,14 +987,26 @@ function ConsolidatedTextPanel({session,groqConfigured,onUpdated}:{session:Sessi
   const [content,setContent]=useState(session.report?.consolidated_text||"");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
-  useEffect(()=>{setContent(session.report?.consolidated_text||"");},[session.id,session.report?.consolidated_text]);
+  useEffect(()=>{
+    setContent(session.report?.consolidated_text||"");
+    let active=true;
+    fetch(API+"/api/jobs").then(r=>r.ok?r.json():[]).then(async(data:BackgroundJob[])=>{
+      const latest=data.find(job=>job.kind==="texto_da_secao"&&job.session_id===session.id);
+      if(!active||!latest)return;
+      if(latest.status==="completed"&&latest.result?.content){setContent(latest.result.content);await onUpdated();}
+      else if(["queued","running"].includes(latest.status)){setBusy(true);try{const done=await waitForBackgroundJob(latest.job_id);if(!active)return;if(done.status==="completed"&&done.result?.content){setContent(done.result.content);await onUpdated();setMessage("Texto gerado e recuperado da tarefa em segundo plano.");}else setMessage(done.error||"A geração foi interrompida.");}catch(e){if(active)setMessage(e instanceof Error?e.message:"Falha ao acompanhar a tarefa.");}finally{if(active)setBusy(false);}}
+    }).catch(()=>{});
+    return()=>{active=false;};
+  },[session.id,session.report?.consolidated_text]);
   async function generate() {
     setBusy(true);setMessage("");
     try {
       const response=await fetch(API+"/api/sessions/"+session.id+"/consolidate",{method:"POST"});
       const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível gerar o texto.");
-      setContent(data.content||"");await onUpdated();setMessage("Texto gerado e salvo. Revise antes de publicar.");
+      if(!response.ok)throw new Error(data.detail||"Não foi possível iniciar a geração do texto.");
+      const done=await waitForBackgroundJob(data.job_id);
+      if(done.status!=="completed"||!done.result?.content)throw new Error(done.error||"A geração do texto não foi concluída.");
+      setContent(done.result.content);await onUpdated();setMessage("Texto gerado e salvo. Revise antes de publicar.");
     } catch(err) {setMessage(err instanceof Error?err.message:"Erro ao gerar o texto.");}
     finally {setBusy(false);}
   }
@@ -751,7 +1016,7 @@ function ConsolidatedTextPanel({session,groqConfigured,onUpdated}:{session:Sessi
   }
   return <div className="form-section">
     <div className="form-section-title"><FileText size={18}/><div><h3>Rascunho editorial</h3><p>É atualizado automaticamente após a análise e a investigação de todos os áudios, reunindo argumentos, afirmações, evidências e anotações.</p></div></div>
-    {content?<><div className="consolidated-preview"><MarkdownContent source={content}/></div><div className="form-footer"><span>Texto salvo no banco local · revise nomes, contexto e pontos não confirmados.</span><div className="button-row"><button className="secondary-button" onClick={copyText}>Copiar texto</button><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Gerando…":"Atualizar com novos registros"}</button></div></div></>:<><p className="helper-warning">O rascunho será gerado automaticamente quando a análise e a investigação terminarem. Você também pode solicitar uma geração imediata com os registros já disponíveis.</p><div className="form-footer"><span>Os registros originais não serão alterados.</span><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Gerando…":"Gerar agora"}</button></div></>}
+    {content?<><div className="consolidated-preview"><MarkdownContent source={content}/></div><div className="form-footer"><span>Texto salvo no banco local · revise nomes, contexto e pontos não confirmados.</span><div className="button-row"><button className="secondary-button" onClick={()=>window.print()}>Exportar PDF</button><button className="secondary-button" onClick={copyText}>Copiar texto</button><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Gerando…":"Atualizar com novos registros"}</button></div></div></>:<><p className="helper-warning">O rascunho será gerado automaticamente quando a análise e a investigação terminarem. Você também pode solicitar uma geração imediata com os registros já disponíveis.</p><div className="form-footer"><span>Os registros originais não serão alterados.</span><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Gerando…":"Gerar agora"}</button></div></>}
     {message&&<p className={message.includes("não foi")||message.includes("Erro")?"error-message":"helper-success"}>{message}</p>}
     {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY para gerar o texto editorial.</p>}
     <small className="editorial-disclaimer">Rascunho produzido por IA com base apenas nos materiais registrados. Não equivale a uma checagem de fatos nem a um relatório publicado.</small>
@@ -874,7 +1139,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
       const response=await fetch(API+"/api/sessions/"+sessionId+"/investigation-status");
       const status=response.ok?await response.json():{status:"idle"};
       if(!active)return;
-      if(status.status==="running")setInvestigating(true);
+      if(["queued","running"].includes(status.status))setInvestigating(true);
       else if(groqConfigured)void runInvestigation(true);
     }).catch(e=>{if(active)setError(e.message||"Erro ao carregar.");})
       .finally(()=>{if(active)setLoading(false);});
@@ -975,7 +1240,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
 }
 
 
-function ManualTranscriptionForm({sessionId,groqConfigured,onSaved}:{sessionId:string;groqConfigured:boolean;onSaved:()=>Promise<void>}) {
+function ManualTranscriptionForm({sessionId,onSaved}:{sessionId:string;onSaved:()=>Promise<void>}) {
   const [title,setTitle]=useState("Transcrição fornecida pela equipe");
   const [text,setText]=useState("");
   const [busy,setBusy]=useState(false);
@@ -995,13 +1260,8 @@ function ManualTranscriptionForm({sessionId,groqConfigured,onSaved}:{sessionId:s
       if(!response.ok)throw new Error(data.detail||"Não foi possível salvar a transcrição.");
       setText("");
       let notice="Transcrição manual salva no SQLite. O texto original foi preservado.";
-      if(groqConfigured) {
-        const investigation=await fetch(API+"/api/sessions/"+sessionId+"/investigate",{method:"POST"});
-        if(investigation.ok) notice+=" A análise e a investigação foram iniciadas em segundo plano.";
-        else {
-          const detail=await investigation.json();
-          notice+=" O texto foi salvo, mas a investigação automática não iniciou: "+(detail.detail||"verifique a configuração da Groq.");
-        }
+      if(data.investigation_job_id) {
+        notice+=" A análise e a investigação foram enfileiradas automaticamente no servidor.";
       } else {
         notice+=" A análise automática ficará disponível quando a Groq estiver configurada.";
       }

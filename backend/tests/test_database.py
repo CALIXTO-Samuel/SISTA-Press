@@ -45,6 +45,84 @@ class DatabaseTests(unittest.TestCase):
         reloaded = database.get_session(session_id)
         self.assertEqual(reloaded["transcriptions"][0]["analysis"]["analysis"]["resumo"], analysis["resumo"])
 
+    def test_transcription_processing_metadata_is_persisted(self):
+        session = database.create_session("Sessão com áudio otimizado", "SISTA IV")
+        saved = database.save_transcription(session["id"], "debate.flac", {
+            "text": "Fala preservada.",
+            "model": "whisper-large-v3-turbo",
+            "language": "pt",
+            "duration": 960,
+            "segments": [{"start": 0, "end": 2, "text": "Fala preservada."}],
+            "processing": {
+                "converted_to_flac_mono_16khz": True,
+                "chunk_count": 2,
+                "overlap_seconds": 2,
+                "timestamps_rebased_to_original_audio": True,
+            },
+        })
+        loaded = database.get_session(session["id"])
+        self.assertEqual(loaded["transcriptions"][0]["processing"]["chunk_count"], 2)
+        self.assertTrue(loaded["transcriptions"][0]["processing"]["timestamps_rebased_to_original_audio"])
+
+    def test_report_revision_can_be_restored_without_losing_current_version(self):
+        session = database.create_session("Sessão com histórico", "SISTA IV")
+        session_id = session["id"]
+        first = {"title": "Primeira versão", "event": "SISTA IV", "topic": "Tema inicial"}
+        second = {"title": "Segunda versão", "event": "SISTA IV", "topic": "Tema revisado"}
+        self.assertTrue(database.update_report(session_id, first))
+        self.assertTrue(database.update_report(session_id, second))
+        revisions = database.list_editorial_revisions(session_id)
+        self.assertEqual(len(revisions), 2)
+        self.assertEqual(revisions[0]["kind"], "report")
+        restored = database.restore_editorial_revision(session_id, revisions[0]["id"])
+        self.assertTrue(restored["restored"])
+        self.assertEqual(database.get_session(session_id)["report"]["topic"], "Tema inicial")
+        self.assertGreaterEqual(len(database.list_editorial_revisions(session_id)), 3)
+
+    def test_consolidated_text_revision_can_be_restored(self):
+        session = database.create_session("Sessão com rascunhos", "SISTA IV")
+        session_id = session["id"]
+        database.save_consolidated_text(session_id, "Rascunho inicial.")
+        database.save_consolidated_text(session_id, "Rascunho revisado.")
+        revisions = database.list_editorial_revisions(session_id)
+        revision = next(item for item in revisions if item["kind"] == "consolidated")
+        database.restore_editorial_revision(session_id, revision["id"])
+        self.assertEqual(
+            database.get_session(session_id)["report"]["consolidated_text"],
+            "Rascunho inicial.",
+        )
+
+    def test_speaker_roster_and_segment_assignments_are_persistent(self):
+        session = database.create_session("Sessão com falantes", "SISTA IV")
+        transcript = database.save_transcription(session["id"], "debate.wav", {
+            "text": "A fala original permanece intacta.",
+            "segments": [
+                {"start": 0, "end": 2, "text": "A fala original permanece intacta."},
+            ],
+        })
+        claim = database.create_claim(session["id"], {
+            "transcription_id": transcript["id"],
+            "segment_index": 0,
+            "normalized_claim": "A fala original apresenta uma afirmação verificável.",
+        })
+        speaker = database.create_speaker(session["id"], "Debatedora 1", "A favor")
+        database.save_consolidated_text(session["id"], "Rascunho anterior à identificação.")
+        saved = database.assign_transcription_speakers(
+            session["id"], transcript["id"], {0: speaker["id"]}
+        )
+        self.assertEqual(saved["segments"][0]["text"], "A fala original permanece intacta.")
+        self.assertEqual(saved["segments"][0]["speaker_name"], "Debatedora 1")
+        loaded = database.get_session(session["id"])
+        self.assertEqual(loaded["transcriptions"][0]["segments"][0]["speaker_id"], speaker["id"])
+        self.assertEqual(database.list_speakers(session["id"])[0]["role"], "A favor")
+        self.assertEqual(database.list_claims(session["id"])[0]["speaker"], "Debatedora 1")
+        self.assertNotIn("consolidated_text", loaded["report"])
+        self.assertTrue(database.delete_speaker(session["id"], speaker["id"]))
+        cleared = database.get_session(session["id"])["transcriptions"][0]["segments"][0]
+        self.assertNotIn("speaker_id", cleared)
+        self.assertEqual(cleared["text"], "A fala original permanece intacta.")
+        self.assertEqual(database.list_claims(session["id"])[0]["speaker"], "")
+
     def test_notes_are_persisted_separately_from_original_text(self):
         session = database.create_session("Sessão com notas", "SISTA IV")
         note = database.create_note(

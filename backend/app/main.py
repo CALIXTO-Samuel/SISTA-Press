@@ -1,66 +1,48 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from threading import Lock
-from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
 from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import database
+from . import database, jobs
 from .groq_service import analyze_note, analyze_transcription, create_consolidated_text, create_overall_consolidated_text, transcribe_audio
 from .research_service import investigate_session
+from .edition_context import EDITION_CONTEXT
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.18.0",
+    version="0.21.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
-# A investigação ocorre fora da requisição para a interface continuar responsiva.
-_INVESTIGATION_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="sista-investigation")
+# A investigação usa o mesmo gerenciador persistente das demais tarefas demoradas.
 _INVESTIGATION_LOCK = Lock()
-_INVESTIGATION_JOBS: dict[str, dict[str, Any]] = {}
-
-
-def _run_investigation_job(session_id: str, job_id: str, force: bool) -> None:
-    try:
-        result = investigate_session(session_id, force=force)
-        state = {"job_id": job_id, "status": "completed", "result": result, "error": ""}
-    except Exception as exc:
-        state = {"job_id": job_id, "status": "failed", "result": None,
-                 "error": str(exc)[:500] or "Falha durante a investigação."}
-    with _INVESTIGATION_LOCK:
-        current = _INVESTIGATION_JOBS.get(session_id)
-        if current and current.get("job_id") == job_id:
-            if current.get("rerun_requested"):
-                current["rerun_requested"] = False
-                _INVESTIGATION_EXECUTOR.submit(_run_investigation_job, session_id, job_id, False)
-            else:
-                _INVESTIGATION_JOBS[session_id] = {**current, **state}
+_INVESTIGATION_JOBS: dict[str, str] = {}
 
 
 def _start_investigation_job(session_id: str, force: bool = False) -> dict[str, Any]:
     with _INVESTIGATION_LOCK:
-        current = _INVESTIGATION_JOBS.get(session_id)
-        if current and current.get("status") == "running":
-            current["rerun_requested"] = True
-            return dict(current)
-        job_id = str(uuid4())
-        job = {"job_id": job_id, "status": "running", "result": None, "error": "",
-               "started_at": database.now()}
-        _INVESTIGATION_JOBS[session_id] = job
-        _INVESTIGATION_EXECUTOR.submit(_run_investigation_job, session_id, job_id, force)
-        return dict(job)
+        current_id = _INVESTIGATION_JOBS.get(session_id)
+        current = jobs.get(current_id) if current_id else None
+        if current and current.get("status") in {"queued", "running"}:
+            return current
+        task = jobs.submit(
+            "investigacao",
+            session_id,
+            lambda: investigate_session(session_id, force=force),
+        )
+        _INVESTIGATION_JOBS[session_id] = task["job_id"]
+        return task
 
 origins = [
     item.strip()
@@ -85,6 +67,15 @@ class HealthResponse(BaseModel):
 class SessionCreate(BaseModel):
     title: str = Field(default="Nova cobertura", min_length=1, max_length=180)
     event: str = Field(default="", max_length=180)
+
+
+class SpeakerCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    role: str = Field(default="", max_length=160)
+
+
+class SpeakerAssignments(BaseModel):
+    assignments: dict[int, str] = Field(default_factory=dict)
 
 
 class ReportPayload(BaseModel):
@@ -135,6 +126,20 @@ class ManualTranscriptionPayload(BaseModel):
 @app.on_event("startup")
 def startup() -> None:
     database.initialize()
+    jobs.initialize()
+
+
+@app.get("/api/jobs")
+def background_jobs_list() -> list[dict[str, Any]]:
+    return jobs.list_jobs()
+
+
+@app.get("/api/jobs/{job_id}")
+def background_job_get(job_id: str) -> dict[str, Any]:
+    result = jobs.get(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    return result
 
 
 @app.get("/api/health", response_model=HealthResponse)
@@ -144,9 +149,10 @@ def health() -> HealthResponse:
 
 
 @app.get("/api/config")
-def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.18.0",
-            "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
+def public_config() -> dict[str, Any]:
+    return {"app_name": "SISTA Press", "version": "0.21.0",
+            "groq_configured": bool(os.getenv("GROQ_API_KEY")),
+            "edition": EDITION_CONTEXT}
 
 
 @app.get("/api/sessions")
@@ -178,11 +184,68 @@ def sessions_get(session_id: str) -> dict[str, Any]:
     return result
 
 
+@app.get("/api/sessions/{session_id}/speakers")
+def speakers_list(session_id: str) -> list[dict[str, Any]]:
+    result = database.list_speakers(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/speakers")
+def speakers_create(session_id: str, payload: SpeakerCreate) -> dict[str, Any]:
+    try:
+        result = database.create_speaker(session_id, payload.name, payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.delete("/api/sessions/{session_id}/speakers/{speaker_id}")
+def speakers_delete(session_id: str, speaker_id: str) -> dict[str, bool]:
+    if not database.delete_speaker(session_id, speaker_id):
+        raise HTTPException(status_code=404, detail="Falante não encontrado.")
+    return {"deleted": True}
+
+
+@app.put("/api/sessions/{session_id}/transcriptions/{transcription_id}/speakers")
+def transcription_speakers_assign(
+    session_id: str, transcription_id: str, payload: SpeakerAssignments
+) -> dict[str, Any]:
+    try:
+        result = database.assign_transcription_speakers(
+            session_id, transcription_id, payload.assignments
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Transcrição não encontrada nesta sessão.")
+    return result
+
+
 @app.put("/api/sessions/{session_id}/report")
 def sessions_update_report(session_id: str, payload: ReportPayload) -> dict[str, bool]:
     if not database.update_report(session_id, payload.report):
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
     return {"saved": True}
+
+
+@app.get("/api/sessions/{session_id}/revisions")
+def sessions_revisions(session_id: str) -> list[dict[str, Any]]:
+    result = database.list_editorial_revisions(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/revisions/{revision_id}/restore")
+def sessions_restore_revision(session_id: str, revision_id: str) -> dict[str, Any]:
+    result = database.restore_editorial_revision(session_id, revision_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Versão ou sessão não encontrada.")
+    return result
 
 
 @app.post("/api/sessions/{session_id}/transcriptions")
@@ -194,7 +257,7 @@ def sessions_save_transcription(session_id: str, payload: dict[str, Any]) -> dic
     return result
 
 
-@app.post("/api/transcription/file")
+@app.post("/api/transcription/file", status_code=202)
 async def transcription_file(
     file: UploadFile = File(...),
     session_id: str | None = Form(default=None),
@@ -203,44 +266,48 @@ async def transcription_file(
         raise HTTPException(status_code=503,
                             detail="Groq não configurada. Adicione GROQ_API_KEY ao arquivo .env local.")
 
-    filename = file.filename or "audio"
+    filename = Path(file.filename or "audio").name
     extension = Path(filename).suffix.lower()
     allowed = {".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav", ".webm", ".ogg", ".flac"}
     if extension not in allowed:
         raise HTTPException(status_code=415, detail="Formato de áudio não suportado.")
 
-    data = await file.read()
+    max_upload_bytes = 95 * 1024 * 1024
+    data = await file.read(max_upload_bytes + 1)
     if not data:
         raise HTTPException(status_code=400, detail="O arquivo está vazio.")
-    if len(data) > 95 * 1024 * 1024:
+    if len(data) > max_upload_bytes:
         raise HTTPException(status_code=413, detail="O arquivo excede o limite seguro de 95 MiB aceito pelo SISTA Press.")
+    if session_id and database.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
 
-    try:
-        result = await run_in_threadpool(transcribe_audio, filename, data)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível concluir a transcrição pela Groq. Verifique a conexão, o modelo e a configuração.",
-        ) from exc
+    mime_type = file.content_type or "application/octet-stream"
 
-    if session_id:
-        saved = database.save_transcription(session_id, filename, result)
-        if saved is None:
-            raise HTTPException(status_code=404, detail="Sessão não encontrada.")
-        result["saved_transcription_id"] = saved["id"]
-        try:
-            audio_record = database.save_audio_file(
-                session_id, saved["id"], filename, data,
-                file.content_type or "application/octet-stream",
-            )
-        except Exception as exc:
-            database.delete_transcription(session_id, saved["id"])
-            raise HTTPException(status_code=500, detail="A transcrição foi processada, mas não foi possível guardar o áudio no SISTA Press.") from exc
-        if audio_record is None:
-            database.delete_transcription(session_id, saved["id"])
-            raise HTTPException(status_code=404, detail="Sessão ou transcrição não encontrada.")
-        result["saved_audio_id"] = audio_record["id"]
-    return result
+    def work() -> dict[str, Any]:
+        result = transcribe_audio(filename, data)
+        if session_id:
+            saved = database.save_transcription(session_id, filename, result)
+            if saved is None:
+                raise RuntimeError("A sessão foi removida antes de salvar a transcrição.")
+            result["saved_transcription_id"] = saved["id"]
+            try:
+                audio_record = database.save_audio_file(
+                    session_id, saved["id"], filename, data, mime_type
+                )
+            except Exception:
+                database.delete_transcription(session_id, saved["id"])
+                raise RuntimeError("A transcrição foi processada, mas não foi possível guardar o áudio no SISTA Press.")
+            if audio_record is None:
+                database.delete_transcription(session_id, saved["id"])
+                raise RuntimeError("Sessão ou transcrição não encontrada ao salvar o áudio.")
+            result["saved_audio_id"] = audio_record["id"]
+            # A investigação é enfileirada no backend, não pela aba do navegador.
+            # Assim, atualizar a página durante a transcrição não interrompe o fluxo.
+            investigation = _start_investigation_job(session_id)
+            result["investigation_job_id"] = investigation.get("job_id", "")
+        return result
+
+    return jobs.submit("transcricao_audio", session_id, work, dedupe_key=f"transcricao:{session_id}:{hashlib.sha256(data).hexdigest()}")
 
 
 @app.post("/api/sessions/{session_id}/transcriptions/manual")
@@ -279,6 +346,9 @@ def sessions_save_manual_transcription(
     if result is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
     result["source"] = "manual"
+    if os.getenv("GROQ_API_KEY"):
+        investigation = _start_investigation_job(session_id)
+        result["investigation_job_id"] = investigation.get("job_id", "")
     return result
 
 
@@ -296,7 +366,7 @@ def audio_delete(session_id: str, audio_id: str) -> dict[str, bool]:
     return {"deleted": True}
 
 
-@app.post("/api/sessions/{session_id}/transcriptions/{transcription_id}/analyze")
+@app.post("/api/sessions/{session_id}/transcriptions/{transcription_id}/analyze", status_code=202)
 def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, Any]:
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
@@ -309,31 +379,29 @@ def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, 
     )
     if transcript is None:
         raise HTTPException(status_code=404, detail="Transcrição não encontrada nesta sessão.")
-    try:
-        existing_analysis = (transcript.get("analysis") or {}).get("analysis") or {}
-        resume_state = existing_analysis if existing_analysis.get("analysis_complete") is False else None
+    existing_analysis = (transcript.get("analysis") or {}).get("analysis") or {}
+    resume_state = existing_analysis if existing_analysis.get("analysis_complete") is False else None
+    transcript_text = transcript["text"]
+    segments = transcript.get("segments", [])
+    def work() -> dict[str, Any]:
         analysis = analyze_transcription(
-            transcript["text"],
-            transcript.get("segments", []),
+            transcript_text,
+            segments,
             resume_state=resume_state,
             checkpoint_callback=lambda checkpoint: database.save_transcription_analysis(
                 transcription_id, checkpoint
             ),
         )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível analisar a transcrição pela Groq. A transcrição original foi preservada.",
-        ) from exc
-    saved = database.save_transcription_analysis(transcription_id, analysis)
-    if saved is None:
-        raise HTTPException(status_code=404, detail="Transcrição não encontrada.")
-    return saved
+        saved = database.save_transcription_analysis(transcription_id, analysis)
+        if saved is None:
+            raise RuntimeError("A transcrição foi removida antes de salvar a análise.")
+        return saved
+    return jobs.submit("analise_transcricao", session_id, work, dedupe_key=f"analise_transcricao:{transcription_id}:{hashlib.sha256(transcript_text.encode()).hexdigest()}")
 
 
-@app.post("/api/coverage/consolidate")
+@app.post("/api/coverage/consolidate", status_code=202)
 def coverage_consolidate() -> dict[str, Any]:
-    """Gera relatório geral integrando todas as seções cadastradas."""
+    """Enfileira o relatório geral; a geração continua mesmo se a equipe trocar de aba."""
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
     sections = []
@@ -347,16 +415,16 @@ def coverage_consolidate() -> dict[str, Any]:
         sections.append(section)
     if not sections:
         raise HTTPException(status_code=404, detail="Nenhuma seção foi encontrada.")
-    try:
+    def work() -> dict[str, Any]:
         content = create_overall_consolidated_text(sections)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Não foi possível gerar o relatório geral. Os registros das seções foram preservados.") from exc
-    return {"content": content, "sections_included": len(sections), "updated_at": database.now()}
+        return {"content": content, "sections_included": len(sections), "updated_at": database.now()}
+    return jobs.submit(
+        "relatorio_geral", None, work,
+        dedupe_key=f"relatorio_geral:{hashlib.sha256(repr(sections).encode()).hexdigest()}",
+    )
 
 
-@app.post("/api/sessions/{session_id}/consolidate")
+@app.post("/api/sessions/{session_id}/consolidate", status_code=202)
 def sessions_consolidate(session_id: str) -> dict[str, Any]:
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
@@ -367,12 +435,13 @@ def sessions_consolidate(session_id: str) -> dict[str, Any]:
     report_payload = dict(session.get("report") or {})
     report_payload["afirmacoes_investigadas"] = database.list_claims(session_id) or []
     report_payload["fontes_evidencia"] = database.list_evidence(session_id) or []
-    try:
-        content = create_consolidated_text(report_payload, session["transcriptions"], notes)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Não foi possível gerar o texto consolidado. Os registros originais foram preservados.") from exc
-    database.save_consolidated_text(session_id, content)
-    return {"content": content, "updated_at": database.now()}
+    transcripts = session["transcriptions"]
+    def work() -> dict[str, Any]:
+        content = create_consolidated_text(report_payload, transcripts, notes)
+        if not database.save_consolidated_text(session_id, content):
+            raise RuntimeError("A sessão foi removida antes de salvar o texto consolidado.")
+        return {"content": content, "updated_at": database.now()}
+    return jobs.submit("texto_da_secao", session_id, work, dedupe_key=f"texto_da_secao:{session_id}:{hashlib.sha256(repr((report_payload, transcripts, notes)).encode()).hexdigest()}")
 
 
 @app.put("/api/sessions/{session_id}/consolidated-text")
@@ -433,7 +502,7 @@ def notes_delete(session_id: str, note_id: str) -> dict[str, bool]:
     return {"deleted": True}
 
 
-@app.post("/api/sessions/{session_id}/notes/{note_id}/analyze")
+@app.post("/api/sessions/{session_id}/notes/{note_id}/analyze", status_code=202)
 def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
@@ -443,17 +512,14 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
     note = next((item for item in notes if item["id"] == note_id), None)
     if note is None:
         raise HTTPException(status_code=404, detail="Anotação não encontrada nesta sessão.")
-    try:
-        analysis = analyze_note(note["content"], note["category"])
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível analisar a anotação pela Groq. O texto original foi preservado.",
-        ) from exc
-    saved = database.save_note_analysis(note_id, analysis)
-    if saved is None:
-        raise HTTPException(status_code=404, detail="Anotação não encontrada.")
-    return saved
+    original_content, category = note["content"], note["category"]
+    def work() -> dict[str, Any]:
+        analysis = analyze_note(original_content, category)
+        saved = database.save_note_analysis(note_id, analysis)
+        if saved is None:
+            raise RuntimeError("A anotação foi removida antes de salvar a análise.")
+        return saved
+    return jobs.submit("analise_anotacao", session_id, work, dedupe_key=f"analise_anotacao:{note_id}:{hashlib.sha256(original_content.encode()).hexdigest()}")
 
 
 
@@ -472,9 +538,18 @@ def session_investigation_status(session_id: str) -> dict[str, Any]:
     if database.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
     with _INVESTIGATION_LOCK:
-        job = dict(_INVESTIGATION_JOBS.get(session_id) or {
-            "job_id": "", "status": "idle", "result": None, "error": ""
-        })
+        current_id = _INVESTIGATION_JOBS.get(session_id)
+        job = jobs.get(current_id) if current_id else None
+        if job is None:
+            job = next(
+                (item for item in jobs.list_jobs(100)
+                 if item.get("session_id") == session_id and item.get("kind") == "investigacao"),
+                None,
+            )
+        if job is None:
+            job = {"job_id": "", "status": "idle", "result": None, "error": ""}
+        else:
+            _INVESTIGATION_JOBS[session_id] = job["job_id"]
     claims = database.list_claims(session_id) or []
     evidence = database.list_evidence(session_id) or []
     job["progress"] = {

@@ -1,6 +1,6 @@
 # SISTA Press
 
-**Versão atual: 0.18.0** · Processamento editorial e investigação automática em evolução.
+**Versão atual: 0.21.0** · Processamento editorial e investigação automática em evolução.
 
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
@@ -356,7 +356,7 @@ Os modelos podem mudar conforme disponibilidade, desempenho, limites e testes. O
 
 ### Comportamento esperado
 
-A gravação deve preservar o áudio original localmente, mesmo que a conexão caia ou uma chamada externa falhe. A transcrição e a análise são etapas posteriores e separadas da captação.
+A gravação deve preservar o áudio original localmente, mesmo que a conexão caia ou uma chamada externa falhe. A transcrição e a análise são etapas posteriores e separadas da captação. A interface permite selecionar o microfone disponível e testar o nível de entrada antes da gravação.
 
 A experiência desejada inclui:
 
@@ -370,28 +370,30 @@ A experiência desejada inclui:
 - Recuperação sem perder o arquivo original.
 - Identificação de falhas e trechos que precisam de revisão.
 
-### Áudios grandes — evolução planejada
+### Áudios grandes — processamento adaptativo
 
-Para arquivos acima do limite aceito pelo serviço de transcrição, a solução planejada é:
+Implementado na versão 0.21.0:
 
-1. Comprimir ou converter automaticamente para FLAC mono, 16 kHz, quando tecnicamente adequado.
-2. Verificar novamente o tamanho do arquivo.
-3. Dividir o áudio em partes menores se ainda ultrapassar o limite.
-4. Aplicar pequena sobreposição entre partes para reduzir cortes de palavras e frases.
-5. Transcrever cada parte.
-6. Reconstruir a sequência, ajustando os timestamps para a linha do tempo original.
-7. Reunir toda a transcrição antes de iniciar a análise editorial.
-8. Só então extrair argumentos, afirmações e iniciar a investigação.
+1. O áudio original é preservado no armazenamento local.
+2. Quando o FFmpeg está disponível, o backend cria uma cópia temporária FLAC mono a 16 kHz se isso reduzir o tamanho ou for necessário para respeitar o limite.
+3. O limite padrão por envio é 24.000.000 bytes, com margem em relação ao limite de 25 MB documentado para contas gratuitas da Groq.
+4. Se a cópia ainda exceder o limite, o backend divide o áudio em partes menores, com sobreposição de dois segundos.
+5. Cada parte é transcrita sequencialmente.
+6. Os timestamps são ajustados para a linha do tempo original e as duplicações exatas na região de sobreposição são removidas.
+7. A transcrição completa é salva antes do início da análise e da investigação.
+8. Os metadados de conversão, quantidade de partes e sobreposição ficam registrados junto à transcrição.
 
-A implementação deve respeitar os limites reais da API, validar os arquivos e evitar duplicar ou perder trechos durante a reconstrução. Essa capacidade não deve ser anunciada como pronta antes de ser implementada e testada.
+FFmpeg e FFprobe precisam estar instalados no computador para conversão e divisão automáticas. Sem esses programas, arquivos dentro do limite ainda podem ser enviados diretamente; arquivos acima do limite recebem uma mensagem explícita, sem truncamento silencioso. O limite pode ser ajustado em SISTA_GROQ_AUDIO_MAX_BYTES conforme a cota real da conta.
 
 ### Identificação de falantes
 
-A aplicação pode preservar rótulos de falantes informados pela equipe. A diarização automática confiável — identificar automaticamente quem falou e em que momento — continua sendo uma evolução separada. O sistema não deve inventar a identidade de uma voz.
+O cadastro persistente de falantes por sessão e a atribuição manual de cada segmento estão disponíveis. A equipe pode registrar nomes e funções, como mediação, posição a favor ou posição contrária, e reutilizá-los ao longo da sessão. A atribuição não modifica o texto literal.
+
+A diarização automática confiável — separar vozes sem intervenção humana — ainda não está implementada. O sistema não deve inferir identidade pessoal pela voz nem apresentar uma atribuição incerta como certa.
 
 ### Transcrição ao vivo
 
-A visão futura inclui uma experiência de transcrição progressiva, com gravação original preservada e segmentos provisórios/finais. A implementação atual não oferece transcrição ao vivo durante a fala.
+A Groq Whisper utilizada pelo projeto recebe arquivos para transcrição e não oferece streaming contínuo neste endpoint. A gravação pode ser feita no navegador e processada depois de encerrada; o processamento em partes de um arquivo longo não equivale a transcrição ao vivo.
 
 ## Relatórios, texto consolidado e perguntas
 
@@ -486,7 +488,7 @@ Requisitos de experiência:
 
 ## Estado atual e limitações
 
-### Versão registrada: 0.18.0
+### Versão registrada: 0.21.0
 
 **Implementado e documentado na aplicação:**
 
@@ -494,6 +496,7 @@ Requisitos de experiência:
 - Verificação da conexão com a Groq sem expor a chave.
 - Criação, seleção e persistência de sessões no SQLite.
 - Gravação pelo navegador e importação de arquivos de áudio.
+- Seleção de microfone e teste visual do nível de entrada antes e durante a gravação.
 - Armazenamento gerenciado de áudios e exclusão vinculada dos registros derivados.
 - Transcrição de arquivos pela Groq, com segmentos e timestamps quando fornecidos pelo serviço.
 - Entrada manual de transcrições.
@@ -511,6 +514,15 @@ Requisitos de experiência:
 - Texto consolidado por seção e relatório geral.
 - Perguntas automáticas para a comitiva.
 - Painel com indicadores da sessão e navegação agrupada.
+- Gerenciador global de tarefas persistidas no SQLite para transcrição, análise, investigação e geração de relatórios, com acompanhamento independente da aba ativa.
+- Estados de tarefa, progresso por etapa, consulta após atualização da página e identificação explícita de tarefas interrompidas após reinício do backend.
+- Proteção contra solicitações simultâneas duplicadas por chaves de idempotência nas operações de processamento.
+- Conversão temporária de áudio para FLAC mono 16 kHz quando isso reduz o tamanho ou permite respeitar o limite da API; o arquivo original permanece preservado.
+- Divisão automática de arquivos grandes em trechos com sobreposição, reconstrução dos timestamps na linha do tempo original e registro dos metadados de processamento.
+- Limite padrão conservador de 24.000.000 bytes por envio à Groq, configurável conforme o limite real da conta.
+- Cadastro persistente de falantes por sessão e atribuição manual de falantes a segmentos sem modificar o texto literal.
+- Histórico de versões das informações do relatório e do texto consolidado, com opção de restauração sem perder a versão atual.
+- Exportação de relatórios e textos editoriais pela função de impressão do navegador, com layout próprio para salvar em PDF.
 - Testes automatizados de backend e verificações de tipo e build do frontend no GitHub Actions.
 
 **Requisitos que ainda precisam de validação com gravações reais:**
@@ -522,11 +534,10 @@ Requisitos de experiência:
 
 **Ainda não implementado ou não concluído:**
 
-- Transcrição ao vivo durante a gravação.
-- Diarização automática confiável de falantes em áudios com várias vozes.
-- Compressão e divisão automáticas de arquivos grandes em partes, com reconstrução de timestamps.
-- Exportação editorial final em PDF.
-- Garantia de persistência de tarefas de investigação em andamento após reinicialização do backend, caso o estado permaneça apenas em memória.
+- Transcrição em streaming realmente ao vivo. A API Whisper da Groq utilizada pelo projeto recebe arquivos; o processamento em partes é assíncrono e não equivale a streaming contínuo.
+- Diarização automática confiável para separar vozes em gravações com várias pessoas. O cadastro de falantes e a atribuição manual por segmento já estão disponíveis, mas o sistema não identifica biometricamente a pessoa pela voz.
+- Validação de ponta a ponta com gravações reais longas, ruído, sobreposição de falas e diferentes microfones.
+- Testes operacionais de recuperação após queda de energia, encerramento forçado e falhas de disco. Tarefas interrompidas ficam registradas e precisam ser reiniciadas conscientemente; chamadas externas não são repetidas automaticamente.
 
 A lista acima diferencia o que consta como funcionalidade da versão do que ainda precisa de validação. A existência de um requisito neste documento não significa que ele já esteja implementado.
 
@@ -564,9 +575,9 @@ A estimativa de tokens é deliberadamente conservadora e não substitui a mediç
 
 ### O que ainda precisa ser concluído e validado
 
-- Persistir no SQLite o estado geral dos jobs de pesquisa, checagem e geração de relatório; os checkpoints por bloco da análise de transcrição já são persistidos e retomados.
+- A persistência dos jobs e o acompanhamento global por etapa foram incorporados nesta versão. Após reinício, tarefas em execução são marcadas como interrompidas; não são repetidas automaticamente para evitar custos duplicados ou efeitos colaterais.
 - Testar a estimativa e a fila com os limites reais da conta Groq e gravações longas.
-- Melhorar o acompanhamento de progresso por bloco, afirmação e fonte na interface.
+- Ampliar o progresso detalhado para cada fonte e etapa de checagem, além do progresso por afirmação já exibido.
 - Validar a cobertura do relatório gerado e a diversidade real das fontes em casos complexos.
 
 **Importante:** nenhuma IA ou pesquisa aberta oferece erro zero. O sistema deve preservar a origem, declarar falhas e manter afirmações como Não verificadas quando as fontes forem insuficientes. Os itens pendentes acima não devem ser apresentados como recursos já concluídos.
@@ -588,19 +599,16 @@ A ordem de prioridade pode mudar conforme os testes e as necessidades da cobertu
 
 ### Prioridade: processamento de áudio
 
-- Compressão automática para FLAC mono 16 kHz quando apropriado.
-- Divisão de arquivos grandes com sobreposição e reconstrução correta dos timestamps.
-- Transcrição progressiva, sem perder a gravação original.
-- Recuperação de tarefas e tratamento de falhas de rede.
-- Avaliação de opções de diarização sem prometer precisão inexistente.
+- Conversão FLAC mono 16 kHz, divisão com sobreposição e reconstrução de timestamps implementadas; dependem de FFmpeg e FFprobe instalados no computador.
+- A transcrição contínua em streaming e a diarização automática permanecem fora das capacidades do endpoint Whisper de arquivos utilizado nesta versão.
+- Validar o fluxo com gravações reais longas e revisar a atribuição manual de falantes em sessões com muitas vozes.
 
 ### Prioridade: consolidação e publicação
 
+- Exportação por impressão do navegador e histórico restaurável de versões incorporados.
 - Melhorar a integração entre informações das seções e relatório geral.
-- Aprimorar a redação contínua do texto consolidado.
-- Incluir referências e fontes de maneira clara no material editorial.
-- Desenvolver exportação em PDF.
-- Melhorar o histórico de revisões e a identificação de conteúdo alterado.
+- Aprimorar a redação contínua do texto consolidado e a apresentação de referências.
+- Avaliar exportação PDF gerada diretamente pelo backend se o fluxo de impressão não atender ao formato editorial necessário.
 
 ### Prioridade: desempenho e operação
 
@@ -632,6 +640,7 @@ A Groq é utilizada para as tarefas de IA configuradas. A pesquisa externa é um
 - macOS ou Linux.
 - Node.js LTS e npm.
 - Python 3.11 ou superior.
+- FFmpeg e FFprobe para conversão e divisão automática de arquivos grandes (opcional para arquivos que já respeitam o limite da API).
 - Chave de API da Groq para utilizar transcrição e análise.
 
 ### 1. Configurar o ambiente
@@ -698,6 +707,10 @@ Os testes devem verificar não apenas se a aplicação abre, mas se o fluxo edit
 - Gerar perguntas relacionadas ao conteúdo substantivo da sessão.
 - Excluir áudio e dados derivados sem apagar registros independentes.
 - Recuperar informações após reiniciar o backend.
+- Verificar progresso, deduplicação e interrupção segura de tarefas persistidas.
+- Restaurar versões anteriores do relatório e do texto consolidado.
+- Atribuir falantes por segmento sem alterar o texto original.
+- Exportar relatórios e textos editoriais para PDF pela impressão do navegador.
 
 ### Testes específicos de argumentação
 
@@ -855,6 +868,29 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Ausência de timestamps inventados em transcrições manuais.
 - Integração do texto manual ao fluxo de análise e investigação.
 - Invalidação do texto consolidado quando uma nova transcrição é adicionada.
+
+### 0.20.0 — processamento persistente, áudio adaptativo e histórico editorial
+- Inclusão de gerenciador global de tarefas persistidas no SQLite para transcrição, análises, investigação, consolidação e relatório geral.
+- Monitoramento global de tarefas com progresso por etapa, estados de fila, execução, conclusão, falha e interrupção.
+- Proteção contra solicitações simultâneas duplicadas por chaves de idempotência.
+- Início automático da investigação no backend após salvar uma transcrição de áudio ou texto, sem depender da aba aberta no navegador.
+- Conversão temporária para FLAC mono 16 kHz e divisão automática de áudios grandes em trechos com sobreposição, usando FFmpeg/FFprobe.
+- Reconstrução dos timestamps na linha do tempo original e persistência dos metadados de processamento.
+- Limite padrão de 24 MB por envio à Groq, com configuração para contas com cotas maiores.
+- Cadastro persistente de falantes por sessão e atribuição manual de falantes aos segmentos, preservando o texto literal.
+- Histórico de versões de relatórios e textos consolidados, com restauração e preservação da versão substituída.
+- Exportação de relatórios e textos por impressão do navegador em formato PDF.
+- Correção de fallback específico para erro de validação JSON da Groq.
+- Testes automatizados de tarefas, idempotência, progresso, histórico, metadados de áudio e atribuição de falantes.
+
+### 0.21.0 — enquadramento de recursos, energia, tecnologia e alianças\n- Incorporação do enquadramento divulgado para a edição: negociações em cenário de interdependência, com recursos, energia, tecnologia e alianças como dimensões de análise.\n- Inclusão de perguntas editoriais sobre assimetrias, alternativas, poder de barganha, concessões, acordos e distribuição de custos e benefícios.\n- Ampliação do contexto enviado às rotinas de análise, investigação e consolidação, sem presumir posições de participantes ou resultados de negociação.\n- Salvaguardas para distinguir acontecimentos da simulação de fatos do mundo real e não transformar o tema em evidência.\n\n### 0.19.0 — contexto editorial da SISTA IV 2027
+- Inclusão do tema oficial DEPENDÊNCIA, das datas de 21 a 23 de maio de 2027 e do local Centro Educacional São Tomás de Aquino.
+- Registro da referência conceitual de Amartya Sen e da questão orientadora sobre dependência e liberdade.
+- Inclusão de conceitos e eixos editoriais para apoiar a organização da cobertura.
+- Disponibilização do contexto oficial na configuração da API e no painel da cobertura.
+- Injeção do contexto editorial nas instruções de análise, investigação de afirmações e consolidação de textos.
+- Salvaguarda explícita para não forçar relações com o tema, não antecipar conclusões e preservar a independência editorial.
+- Preenchimento automático dos dados gerais do evento nos novos relatórios e nos campos ainda vazios de relatórios existentes.
 
 ### 0.18.0 — controle global de tokens e consolidação em lotes
 - Coordenador global compartilhado por análise de transcrição, análise de anotações, extração, checagem e consolidação.
