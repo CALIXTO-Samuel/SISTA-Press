@@ -291,7 +291,7 @@ def audio_delete(session_id: str, audio_id: str) -> dict[str, bool]:
     return {"deleted": True}
 
 
-@app.post("/api/sessions/{session_id}/transcriptions/{transcription_id}/analyze")
+@app.post("/api/sessions/{session_id}/transcriptions/{transcription_id}/analyze", status_code=202)
 def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, Any]:
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
@@ -304,26 +304,24 @@ def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, 
     )
     if transcript is None:
         raise HTTPException(status_code=404, detail="Transcrição não encontrada nesta sessão.")
-    try:
-        existing_analysis = (transcript.get("analysis") or {}).get("analysis") or {}
-        resume_state = existing_analysis if existing_analysis.get("analysis_complete") is False else None
+    existing_analysis = (transcript.get("analysis") or {}).get("analysis") or {}
+    resume_state = existing_analysis if existing_analysis.get("analysis_complete") is False else None
+    transcript_text = transcript["text"]
+    segments = transcript.get("segments", [])
+    def work() -> dict[str, Any]:
         analysis = analyze_transcription(
-            transcript["text"],
-            transcript.get("segments", []),
+            transcript_text,
+            segments,
             resume_state=resume_state,
             checkpoint_callback=lambda checkpoint: database.save_transcription_analysis(
                 transcription_id, checkpoint
             ),
         )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível analisar a transcrição pela Groq. A transcrição original foi preservada.",
-        ) from exc
-    saved = database.save_transcription_analysis(transcription_id, analysis)
-    if saved is None:
-        raise HTTPException(status_code=404, detail="Transcrição não encontrada.")
-    return saved
+        saved = database.save_transcription_analysis(transcription_id, analysis)
+        if saved is None:
+            raise RuntimeError("A transcrição foi removida antes de salvar a análise.")
+        return saved
+    return jobs.submit("analise_transcricao", session_id, work)
 
 
 @app.post("/api/coverage/consolidate", status_code=202)
@@ -426,7 +424,7 @@ def notes_delete(session_id: str, note_id: str) -> dict[str, bool]:
     return {"deleted": True}
 
 
-@app.post("/api/sessions/{session_id}/notes/{note_id}/analyze")
+@app.post("/api/sessions/{session_id}/notes/{note_id}/analyze", status_code=202)
 def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
@@ -436,17 +434,14 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
     note = next((item for item in notes if item["id"] == note_id), None)
     if note is None:
         raise HTTPException(status_code=404, detail="Anotação não encontrada nesta sessão.")
-    try:
-        analysis = analyze_note(note["content"], note["category"])
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível analisar a anotação pela Groq. O texto original foi preservado.",
-        ) from exc
-    saved = database.save_note_analysis(note_id, analysis)
-    if saved is None:
-        raise HTTPException(status_code=404, detail="Anotação não encontrada.")
-    return saved
+    original_content, category = note["content"], note["category"]
+    def work() -> dict[str, Any]:
+        analysis = analyze_note(original_content, category)
+        saved = database.save_note_analysis(note_id, analysis)
+        if saved is None:
+            raise RuntimeError("A anotação foi removida antes de salvar a análise.")
+        return saved
+    return jobs.submit("analise_anotacao", session_id, work)
 
 
 
