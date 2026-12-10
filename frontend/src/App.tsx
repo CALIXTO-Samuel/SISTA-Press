@@ -34,6 +34,13 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overall", label: "Relatório geral", icon: FileText },
   { id: "questions", label: "Perguntas para a comitiva", icon: MessageSquareMore },
 ];
+const navGroups: { title: string; ids: Tab[] }[] = [
+  {title:"PAINEL",ids:["overview"]},
+  {title:"SESSÃO",ids:["sessions","audio","transcript"]},
+  {title:"ANÁLISE E APURAÇÃO",ids:["analysis","factcheck","sources"]},
+  {title:"EDIÇÃO E REGISTROS",ids:["consolidated","report","notes","overall"]},
+  {title:"ETAPA FINAL",ids:["questions"]},
+];
 const statusLabels: Record<Tab, string> = {
   overview: "Visão geral", sessions: "Sessões", audio: "Captação e gravações",
   transcript: "Registro literal das falas", analysis: "Interpretação e organização", questions: "Questões para aprofundar a apuração", consolidated: "Texto editorial da seção", overall: "Relatório geral da cobertura",
@@ -302,13 +309,7 @@ function App() {
         <div className="brand"><div className="brand-mark"><Activity size={21} /></div><div><strong>SISTA Press</strong><span>JORNALISMO · PESQUISA</span></div></div>
         <div className="workspace-label">ESPAÇO DE TRABALHO</div>
         <nav className="sidebar-navigation">
-          {[
-            {title:"PAINEL",ids:["overview"]},
-            {title:"SESSÃO",ids:["sessions","audio","transcript"]},
-            {title:"ANÁLISE E APURAÇÃO",ids:["analysis","factcheck","sources"]},
-            {title:"EDIÇÃO E REGISTROS",ids:["consolidated","report","notes","overall"]},
-            {title:"ETAPA FINAL",ids:["questions"]},
-          ].map(group=><div className="nav-group" key={group.title}><span className="nav-group-title">{group.title}</span>{group.ids.map(id=>{const item=navigation.find(entry=>entry.id===id);if(!item)return null;const Icon=item.icon;return <button key={id} className={tab===id?"nav-item active":"nav-item"} onClick={()=>setTab(id)}><Icon size={16} strokeWidth={1.8}/><span>{item.label}</span></button>;})}</div>)}
+          {navGroups.map(group=><div className="nav-group" key={group.title}><span className="nav-group-title">{group.title}</span>{group.ids.map(id=>{const item=navigation.find(entry=>entry.id===id);if(!item)return null;const Icon=item.icon;return <button key={id} className={tab===id?"nav-item active":"nav-item"} onClick={()=>setTab(id)}><Icon size={16} strokeWidth={1.8}/><span>{item.label}</span></button>;})}</div>)}
         </nav>
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
