@@ -23,6 +23,25 @@ class ResearchServiceTests(unittest.TestCase):
         self.env_patch.stop()
         self.temp_dir.cleanup()
 
+    def test_trusted_source_allowlist_rejects_social_forums_blogs_and_wikipedia(self):
+        rejected = [
+            "https://www.instagram.com/reel/example",
+            "https://www.reddit.com/r/example",
+            "https://personalblog.example/post",
+            "https://pt.wikipedia.org/wiki/Exemplo",
+        ]
+        accepted = [
+            "https://www.ibge.gov.br/",
+            "https://www.un.org/",
+            "https://www.scielo.br/",
+            "https://www.reuters.com/world/",
+            "https://www.university.edu.br/research",
+        ]
+        for url in rejected:
+            self.assertFalse(research_service._is_trusted_source_url(url), url)
+        for url in accepted:
+            self.assertTrue(research_service._is_trusted_source_url(url), url)
+
     def test_note_claim_extractor_receives_original_note_and_category(self):
         note = {"content": "Um delegado retirou uma bandeira.", "category": "relato"}
         expected = [{"normalized_claim": "Um delegado retirou uma bandeira."}]
