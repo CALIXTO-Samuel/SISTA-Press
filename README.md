@@ -869,7 +869,7 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Integração do texto manual ao fluxo de análise e investigação.
 - Invalidação do texto consolidado quando uma nova transcrição é adicionada.
 
-### 0.21.0 — processamento persistente, áudio adaptativo e histórico editorial
+### 0.20.0 — processamento persistente, áudio adaptativo e histórico editorial
 - Inclusão de gerenciador global de tarefas persistidas no SQLite para transcrição, análises, investigação, consolidação e relatório geral.
 - Monitoramento global de tarefas com progresso por etapa, estados de fila, execução, conclusão, falha e interrupção.
 - Proteção contra solicitações simultâneas duplicadas por chaves de idempotência.
