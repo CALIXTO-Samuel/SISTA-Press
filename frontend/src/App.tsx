@@ -281,7 +281,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão 0.14.0 · SQLite local</div>
+          <div className="version">Versão 0.15.0 · SQLite local</div>
         </div>
       </aside>
       <main className="main-area">
@@ -342,7 +342,7 @@ function App() {
             </div>
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{transcription.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
-          {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
+          {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Consulte transcrições feitas por áudio ou fornecidas diretamente em texto.</p></div></div>{currentSession&&<ManualTranscriptionForm sessionId={currentSession.id} groqConfigured={groqConfigured} onSaved={async()=>{await loadSession(currentSession.id);await refreshSessions();}}/>}{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Use o formulário acima ou importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model==="Texto fornecido manualmente"?"Transcrição manual":item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Sem marcação de tempo"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
           {tab === "questions" && <section className="content narrow"><div className="welcome-row"><div><h2>Perguntas para a comitiva</h2><p>A IA sugere perguntas de acompanhamento com base no que foi dito, no que ficou sem resposta e no que ainda precisa de comprovação.</p></div></div><QuestionsPanel sessionId={currentSession?.id??""} transcriptions={currentSession?.transcriptions??[]}/></section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
           {tab === "overall" && <section className="content narrow"><div className="welcome-row"><div><h2>Relatório geral da cobertura</h2><p>Integra todas as seções cadastradas, mantendo a identificação da origem dos áudios e das anotações.</p></div></div><OverallReportPanel groqConfigured={groqConfigured}/></section>}
@@ -872,5 +872,56 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
     {error&&<p className="error-message">{error}</p>}
     {message&&<p className="helper-success">{message}</p>}
     <p className="editorial-disclaimer">Nenhum formulário é necessário nestas abas. Os registros são gerados pelo processamento dos áudios. A ausência de resultados não significa que uma afirmação seja falsa; consulte as fontes originais e revise as classificações antes de publicar.</p>
+  </div>;
+}
+
+
+function ManualTranscriptionForm({sessionId,groqConfigured,onSaved}:{sessionId:string;groqConfigured:boolean;onSaved:()=>Promise<void>}) {
+  const [title,setTitle]=useState("Transcrição fornecida pela equipe");
+  const [text,setText]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [error,setError]=useState("");
+
+  async function saveManualTranscript() {
+    if(text.trim().length<3||busy)return;
+    setBusy(true);setMessage("");setError("");
+    try {
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/transcriptions/manual",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({filename:title,text})
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível salvar a transcrição.");
+      setText("");
+      let notice="Transcrição manual salva no SQLite. O texto original foi preservado.";
+      if(groqConfigured) {
+        const investigation=await fetch(API+"/api/sessions/"+sessionId+"/investigate",{method:"POST"});
+        if(investigation.ok) notice+=" A análise e a investigação foram iniciadas em segundo plano.";
+        else {
+          const detail=await investigation.json();
+          notice+=" O texto foi salvo, mas a investigação automática não iniciou: "+(detail.detail||"verifique a configuração da Groq.");
+        }
+      } else {
+        notice+=" A análise automática ficará disponível quando a Groq estiver configurada.";
+      }
+      await onSaved();
+      setMessage(notice);
+    } catch(err) {
+      setError(err instanceof Error?err.message:"Erro ao salvar a transcrição.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="form-section manual-transcript-form">
+    <div className="form-section-title"><FileText size={18}/><div><h3>Adicionar transcrição sem áudio</h3><p>Cole ou digite o texto quando não houver gravação disponível.</p></div></div>
+    <label className="field"><span>Identificação do registro</span><input value={title} maxLength={180} onChange={event=>setTitle(event.target.value)} placeholder="Ex.: Transcrição recebida da organização"/></label>
+    <label className="field"><span>Texto da transcrição</span><textarea value={text} onChange={event=>setText(event.target.value)} rows={12} maxLength={100000} placeholder={"Moderador: ...\nDebatedor a favor 1: ...\nDebatedora contra 1: ..."} /></label>
+    <div className="manual-transcript-help"><strong>Identificação dos falantes</strong><p>Se souber quem está falando, coloque um rótulo antes de cada fala, por exemplo: “Moderador:”, “Debatedor a favor 1:” ou “Debatedora contra 1:”. Coloque cada fala em uma linha. Se não souber, não invente: deixe sem identificação.</p><p>Não é necessário informar timestamps. O sistema marcará esses trechos como sem horário disponível.</p></div>
+    <div className="form-footer"><span>{text.length.toLocaleString("pt-BR")} / 100.000 caracteres · Texto original sem reescrita</span><button className="secondary-button" disabled={busy||text.trim().length<3} onClick={saveManualTranscript}>{busy?"Salvando…":"Salvar transcrição manual"}</button></div>
+    {message&&<p className="helper-success">{message}</p>}
+    {error&&<p className="error-message">{error}</p>}
   </div>;
 }
