@@ -356,7 +356,7 @@ Os modelos podem mudar conforme disponibilidade, desempenho, limites e testes. O
 
 ### Comportamento esperado
 
-A gravação deve preservar o áudio original localmente, mesmo que a conexão caia ou uma chamada externa falhe. A transcrição e a análise são etapas posteriores e separadas da captação.
+A gravação deve preservar o áudio original localmente, mesmo que a conexão caia ou uma chamada externa falhe. A transcrição e a análise são etapas posteriores e separadas da captação. A interface permite selecionar o microfone disponível e testar o nível de entrada antes da gravação.
 
 A experiência desejada inclui:
 
@@ -496,6 +496,7 @@ Requisitos de experiência:
 - Verificação da conexão com a Groq sem expor a chave.
 - Criação, seleção e persistência de sessões no SQLite.
 - Gravação pelo navegador e importação de arquivos de áudio.
+- Seleção de microfone e teste visual do nível de entrada antes e durante a gravação.
 - Armazenamento gerenciado de áudios e exclusão vinculada dos registros derivados.
 - Transcrição de arquivos pela Groq, com segmentos e timestamps quando fornecidos pelo serviço.
 - Entrada manual de transcrições.
