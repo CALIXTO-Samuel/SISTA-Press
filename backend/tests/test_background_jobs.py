@@ -64,6 +64,22 @@ class BackgroundJobsTests(unittest.TestCase):
         release.set()
         self.assertEqual(self._wait(submitted["job_id"])["status"], "completed")
 
+    def test_progress_never_moves_backwards(self):
+        started, release = Event(), Event()
+        def work():
+            jobs.progress(75, "Consolidação")
+            jobs.progress(18, "Subetapa interna")
+            started.set()
+            release.wait(2)
+            return {"ok": True}
+        submitted = jobs.submit("teste", None, work)
+        self.assertTrue(started.wait(2))
+        current = jobs.get(submitted["job_id"])
+        self.assertEqual(current["progress"], 75)
+        self.assertEqual(current["stage"], "Subetapa interna")
+        release.set()
+        self.assertEqual(self._wait(submitted["job_id"])["status"], "completed")
+
     def test_identical_active_job_requests_are_deduplicated(self):
         started, release = Event(), Event()
         def work():
