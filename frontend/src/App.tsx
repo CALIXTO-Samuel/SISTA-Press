@@ -76,6 +76,7 @@ function App() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
+  const processedInvestigationJobRef = useRef("");
 
   async function loadSession(id: string) {
     const response = await fetch(`${API}/api/sessions/${id}`);
@@ -157,6 +158,28 @@ function App() {
     });
     return () => { active = false; };
   }, [currentSession?.id, currentSession?.updated_at, apiStatus, tab]);
+
+  useEffect(() => {
+    if (!currentSession || apiStatus !== "online") return;
+    let active = true;
+    const pollCompletedInvestigation = async () => {
+      try {
+        const response = await fetch(`${API}/api/sessions/${currentSession.id}/investigation-status`);
+        if (!response.ok) return;
+        const job = await response.json();
+        if (!active || !job.job_id || !["completed", "failed"].includes(job.status)) return;
+        if (processedInvestigationJobRef.current === job.job_id) return;
+        processedInvestigationJobRef.current = job.job_id;
+        await loadSession(currentSession.id);
+        await refreshSessions();
+      } catch {
+        // A falha de atualização não interrompe a gravação nem o processamento em segundo plano.
+      }
+    };
+    const timer = window.setInterval(() => { void pollCompletedInvestigation(); }, 1800);
+    void pollCompletedInvestigation();
+    return () => { active = false; window.clearInterval(timer); };
+  }, [currentSession?.id, apiStatus]);
 
   const activeLabel = useMemo(() => statusLabels[tab], [tab]);
   const activeSessionId = currentSession?.id ?? "";
