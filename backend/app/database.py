@@ -140,6 +140,16 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_editorial_revisions_session
             ON editorial_revisions(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS speakers (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(session_id,name)
+        );
+        CREATE INDEX IF NOT EXISTS idx_speakers_session ON speakers(session_id,name);
         """)
         # Lightweight migrations for databases created by earlier SISTA Press versions.
         transcription_columns = {row["name"] for row in db.execute("PRAGMA table_info(transcriptions)").fetchall()}
@@ -839,3 +849,99 @@ def delete_evidence(session_id: str, evidence_id: str) -> bool:
                 (now(), row["claim_id"]),
             )
     return cursor.rowcount > 0
+
+
+def list_speakers(session_id: str) -> list[dict[str, Any]] | None:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        rows = db.execute(
+            "SELECT * FROM speakers WHERE session_id=? ORDER BY name COLLATE NOCASE",
+            (session_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_speaker(session_id: str, name: str, role: str = "") -> dict[str, Any] | None:
+    speaker_id, timestamp = str(uuid4()), now()
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        try:
+            db.execute(
+                "INSERT INTO speakers(id,session_id,name,role,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                (speaker_id, session_id, name.strip(), role.strip(), timestamp, timestamp),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Já existe um falante com esse nome nesta sessão.") from exc
+        row = db.execute("SELECT * FROM speakers WHERE id=?", (speaker_id,)).fetchone()
+    return dict(row)
+
+
+def delete_speaker(session_id: str, speaker_id: str) -> bool:
+    with connect() as db:
+        speaker = db.execute(
+            "SELECT name FROM speakers WHERE id=? AND session_id=?",
+            (speaker_id, session_id),
+        ).fetchone()
+        if speaker is None:
+            return False
+        rows = db.execute(
+            "SELECT id,segments_json FROM transcriptions WHERE session_id=?",
+            (session_id,),
+        ).fetchall()
+        for row in rows:
+            segments = json.loads(row["segments_json"] or "[]")
+            changed = False
+            for segment in segments:
+                if segment.get("speaker_id") == speaker_id:
+                    segment.pop("speaker_id", None)
+                    segment.pop("speaker_name", None)
+                    changed = True
+            if changed:
+                db.execute(
+                    "UPDATE transcriptions SET segments_json=? WHERE id=?",
+                    (json.dumps(segments, ensure_ascii=False), row["id"]),
+                )
+        db.execute("DELETE FROM speakers WHERE id=? AND session_id=?", (speaker_id, session_id))
+    return True
+
+
+def assign_transcription_speakers(
+    session_id: str, transcription_id: str, assignments: dict[int, str]
+) -> dict[str, Any] | None:
+    with connect() as db:
+        row = db.execute(
+            "SELECT segments_json FROM transcriptions WHERE id=? AND session_id=?",
+            (transcription_id, session_id),
+        ).fetchone()
+        if row is None:
+            return None
+        speakers = {
+            item["id"]: item["name"]
+            for item in db.execute(
+                "SELECT id,name FROM speakers WHERE session_id=?", (session_id,)
+            ).fetchall()
+        }
+        for index, speaker_id in assignments.items():
+            if index < 0:
+                raise ValueError("Índice de segmento inválido.")
+            if speaker_id and speaker_id not in speakers:
+                raise ValueError("O falante selecionado não pertence a esta sessão.")
+        segments = json.loads(row["segments_json"] or "[]")
+        if any(index >= len(segments) for index in assignments):
+            raise ValueError("Um dos segmentos informados não existe nesta transcrição.")
+        for index, speaker_id in assignments.items():
+            if speaker_id:
+                segments[index]["speaker_id"] = speaker_id
+                segments[index]["speaker_name"] = speakers[speaker_id]
+            else:
+                segments[index].pop("speaker_id", None)
+                segments[index].pop("speaker_name", None)
+        db.execute(
+            "UPDATE transcriptions SET segments_json=? WHERE id=? AND session_id=?",
+            (json.dumps(segments, ensure_ascii=False), transcription_id, session_id),
+        )
+    return {"saved": True, "segments": segments}
