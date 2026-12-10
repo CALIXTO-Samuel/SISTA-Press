@@ -321,7 +321,7 @@ function App() {
               <div className="recording-controls"><span className={recording?"recording-indicator active":"recording-indicator"}>{recording?"Gravando agora":"Microfone parado"}</span>{!recording?<button className="secondary-button" disabled={!recordingConsent||!currentSession} onClick={startRecording}><Mic size={15}/> Iniciar gravação</button>:<button className="danger-button" onClick={stopRecording}>Parar e salvar gravação</button>}</div>
               {recordingReady&&<p className="helper-success">Arquivo baixado e selecionado abaixo para transcrição.</p>}{recordingError&&<p className="error-message">{recordingError}</p>}
             </div>
-            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 95 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className="error-message">{transcriptionError}</p>}</div>
+            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 95 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className={transcriptionError.startsWith("Transcrição salva")?"helper-success":"error-message"}>{transcriptionError}</p>}</div>
             <div className="form-section">
               <div className="form-section-title"><FolderOpen size={18}/><div><h3>Áudios salvos nesta sessão</h3><p>Arquivos mantidos na pasta local do SISTA Press. Excluir aqui remove também todos os dados derivados daquele áudio.</p></div></div>
               {(currentSession?.audio_files ?? []).length === 0
@@ -343,7 +343,7 @@ function App() {
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{transcription.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
           {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
-          {tab === "questions" && <section className="content narrow"><div className="welcome-row"><div><h2>Perguntas para a comitiva</h2><p>A IA sugere perguntas de acompanhamento com base no que foi dito, no que ficou sem resposta e no que ainda precisa de comprovação.</p></div></div><QuestionsPanel transcriptions={currentSession?.transcriptions??[]}/></section>}
+          {tab === "questions" && <section className="content narrow"><div className="welcome-row"><div><h2>Perguntas para a comitiva</h2><p>A IA sugere perguntas de acompanhamento com base no que foi dito, no que ficou sem resposta e no que ainda precisa de comprovação.</p></div></div><QuestionsPanel sessionId={currentSession?.id??""} transcriptions={currentSession?.transcriptions??[]}/></section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
           {tab === "overall" && <section className="content narrow"><div className="welcome-row"><div><h2>Relatório geral da cobertura</h2><p>Integra todas as seções cadastradas, mantendo a identificação da origem dos áudios e das anotações.</p></div></div><OverallReportPanel groqConfigured={groqConfigured}/></section>}
           {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
@@ -521,8 +521,29 @@ function NotesPanel({sessionId,groqConfigured,onChanged}:{sessionId:string;groqC
   </>;
 }
 
-function QuestionsPanel({transcriptions}:{transcriptions:Transcript[]}) {
-  const questions=transcriptions.flatMap(t=>(t.analysis?.analysis.perguntas_comitiva??[]).map((q,i)=>({
+function QuestionsPanel({sessionId,transcriptions}:{sessionId:string;transcriptions:Transcript[]}) {
+  const [liveTranscriptions,setLiveTranscriptions]=useState(transcriptions);
+  useEffect(()=>{setLiveTranscriptions(transcriptions);},[transcriptions]);
+  useEffect(()=>{
+    if(!sessionId)return;
+    let active=true;
+    const refreshWhileRunning=async()=>{
+      try{
+        const statusResponse=await fetch(API+"/api/sessions/"+sessionId+"/investigation-status");
+        if(!statusResponse.ok)return;
+        const status=await statusResponse.json();
+        if(status.status!=="running")return;
+        const sessionResponse=await fetch(API+"/api/sessions/"+sessionId);
+        if(!sessionResponse.ok)return;
+        const data=await sessionResponse.json();
+        if(active)setLiveTranscriptions(data.transcriptions??[]);
+      }catch{/* a próxima atualização tentará novamente */}
+    };
+    const timer=window.setInterval(()=>{void refreshWhileRunning();},2000);
+    void refreshWhileRunning();
+    return()=>{active=false;window.clearInterval(timer);};
+  },[sessionId]);
+  const questions=liveTranscriptions.flatMap(t=>(t.analysis?.analysis.perguntas_comitiva??[]).map((q,i)=>({
     key:t.id+"-"+i, filename:t.filename, ...q
   })));
   const priorityClass=(value:string)=>value==="Alta"?"high":value==="Baixa"?"low":"medium";
