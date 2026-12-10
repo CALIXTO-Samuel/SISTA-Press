@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity, AudioLines, BookOpen, CircleHelp, FileText, FolderOpen,
-  LayoutDashboard, ListChecks, MessageSquareText, Mic, Search, Settings2, ShieldCheck, StickyNote,
+  LayoutDashboard, ListChecks, MessageSquareMore, MessageSquareText, Mic, Search, Settings2, ShieldCheck, StickyNote,
 } from "lucide-react";
 
-type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
+type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "questions" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
 type Segment = { start: number | null; end: number | null; text: string };
-type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
+type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
 type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
 type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
@@ -26,6 +26,7 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "audio", label: "Áudio", icon: Mic },
   { id: "transcript", label: "Transcrição literal", icon: AudioLines },
   { id: "analysis", label: "Análise da IA", icon: MessageSquareText },
+  { id: "questions", label: "Perguntas para a comitiva", icon: MessageSquareMore },
   { id: "consolidated", label: "Texto da seção", icon: FileText },
   { id: "overall", label: "Relatório geral", icon: FileText },
   { id: "factcheck", label: "Afirmações e argumentos", icon: ShieldCheck },
@@ -35,7 +36,7 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
 ];
 const statusLabels: Record<Tab, string> = {
   overview: "Visão geral", sessions: "Sessões", audio: "Captação e gravações",
-  transcript: "Registro literal das falas", analysis: "Interpretação e organização", consolidated: "Texto editorial da seção", overall: "Relatório geral da cobertura",
+  transcript: "Registro literal das falas", analysis: "Interpretação e organização", questions: "Questões para aprofundar a apuração", consolidated: "Texto editorial da seção", overall: "Relatório geral da cobertura",
   factcheck: "Afirmações e argumentos", sources: "Biblioteca de evidências",
   report: "Dados editoriais da cobertura", notes: "Registros de voluntários e observações",
 };
@@ -256,14 +257,12 @@ function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Falha na transcrição.");
       setTranscription(data);
-      setTranscriptionError("Transcrição salva. A IA está identificando afirmações e pesquisando fontes automaticamente…");
+      setTranscriptionError("Transcrição salva. Análise e pesquisa iniciadas em segundo plano; você já pode adicionar outro áudio.");
       const investigationResponse = await fetch(`${API}/api/sessions/${currentSession.id}/investigate`, { method: "POST" });
       if (!investigationResponse.ok) {
         const investigationError = await investigationResponse.json();
-        throw new Error("Transcrição salva, mas a investigação automática falhou: " + (investigationError.detail || "verifique a conexão e a configuração."));
+        throw new Error("Transcrição salva, mas não foi possível iniciar a investigação: " + (investigationError.detail || "verifique a conexão e a configuração."));
       }
-      const investigationResult = await investigationResponse.json();
-      setTranscriptionError("Transcrição salva. Investigação concluída: " + investigationResult.new_claims + " nova(s) afirmação(ões), " + investigationResult.researched_claims + " investigada(s).");
       await loadSession(currentSession.id);
       await refreshSessions();
     } catch (error) {
@@ -322,7 +321,7 @@ function App() {
               <div className="recording-controls"><span className={recording?"recording-indicator active":"recording-indicator"}>{recording?"Gravando agora":"Microfone parado"}</span>{!recording?<button className="secondary-button" disabled={!recordingConsent||!currentSession} onClick={startRecording}><Mic size={15}/> Iniciar gravação</button>:<button className="danger-button" onClick={stopRecording}>Parar e salvar gravação</button>}</div>
               {recordingReady&&<p className="helper-success">Arquivo baixado e selecionado abaixo para transcrição.</p>}{recordingError&&<p className="error-message">{recordingError}</p>}
             </div>
-            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 24 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className="error-message">{transcriptionError}</p>}</div>
+            <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Sessão de destino</h3><p>{currentSession?.title ?? "Nenhuma sessão selecionada"}</p></div></div><label className="upload-zone"><input type="file" accept="audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" onChange={e=>{setAudioFile(e.target.files?.[0]??null);setTranscription(null);setTranscriptionError("");}}/><AudioLines size={24}/><strong>{audioFile?audioFile.name:"Selecionar arquivo de áudio"}</strong><span>{audioFile?(audioFile.size/1024/1024).toFixed(2)+" MiB":"MP3, MP4, M4A, WAV, WebM, OGG ou FLAC · até 95 MiB"}</span></label><div className="form-footer"><span>O áudio original não é alterado.</span><button className="secondary-button" disabled={!audioFile||transcribing||!groqConfigured||!currentSession} onClick={transcribe}>{transcribing?"Transcrevendo…":"Transcrever e salvar"}</button></div>{!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no arquivo .env do backend.</p>}{transcriptionError&&<p className="error-message">{transcriptionError}</p>}</div>
             <div className="form-section">
               <div className="form-section-title"><FolderOpen size={18}/><div><h3>Áudios salvos nesta sessão</h3><p>Arquivos mantidos na pasta local do SISTA Press. Excluir aqui remove também todos os dados derivados daquele áudio.</p></div></div>
               {(currentSession?.audio_files ?? []).length === 0
@@ -344,6 +343,7 @@ function App() {
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite.</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{transcription.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
           {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
+          {tab === "questions" && <section className="content narrow"><div className="welcome-row"><div><h2>Perguntas para a comitiva</h2><p>A IA sugere perguntas de acompanhamento com base no que foi dito, no que ficou sem resposta e no que ainda precisa de comprovação.</p></div></div><QuestionsPanel transcriptions={currentSession?.transcriptions??[]}/></section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
           {tab === "overall" && <section className="content narrow"><div className="welcome-row"><div><h2>Relatório geral da cobertura</h2><p>Integra todas as seções cadastradas, mantendo a identificação da origem dos áudios e das anotações.</p></div></div><OverallReportPanel groqConfigured={groqConfigured}/></section>}
           {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
@@ -520,6 +520,26 @@ function NotesPanel({sessionId,groqConfigured,onChanged}:{sessionId:string;groqC
     {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY no backend para habilitar a análise por IA. O salvamento das anotações funciona sem a Groq.</p>}
   </>;
 }
+
+function QuestionsPanel({transcriptions}:{transcriptions:Transcript[]}) {
+  const questions=transcriptions.flatMap(t=>(t.analysis?.analysis.perguntas_comitiva??[]).map((q,i)=>({
+    key:t.id+"-"+i, filename:t.filename, ...q
+  })));
+  const priorityClass=(value:string)=>value==="Alta"?"high":value==="Baixa"?"low":"medium";
+  if(questions.length===0) return <div className="form-section"><Empty text="As perguntas aparecerão aqui depois que a IA analisar as transcrições. Elas serão formuladas a partir de lacunas, contradições e pontos que merecem esclarecimento."/><p className="editorial-disclaimer">As perguntas são sugestões editoriais, não afirmações de que houve irregularidade ou erro. Revise a pertinência antes de encaminhá-las à comitiva.</p></div>;
+  return <div className="transcript-history">
+    <div className="form-footer"><span>{questions.length} pergunta(s) sugerida(s) a partir de {transcriptions.filter(t=>(t.analysis?.analysis.perguntas_comitiva??[]).length>0).length} áudio(s) analisado(s).</span><span>Prioridade editorial automática</span></div>
+    {questions.map((q,index)=><article className="form-section committee-question" key={q.key}>
+      <div className="question-head"><span className={"relevance "+priorityClass(q.prioridade||"Média")}>Prioridade {q.prioridade||"Média"}</span><small>{q.filename}</small></div>
+      <h3>{index+1}. {q.pergunta}</h3>
+      {q.motivo&&<p>{q.motivo}</p>}
+      {q.relacionada_a&&<div className="claim-meta"><span>Relacionado a: {q.relacionada_a}</span></div>}
+      {q.segmentos_indices?.length>0&&<div className="claim-meta"><span>Segmentos: {q.segmentos_indices.join(", ")}</span></div>}
+    </article>)}
+    <small className="editorial-disclaimer">As perguntas são geradas automaticamente a partir do conteúdo registrado. Não substituem a pauta da equipe nem a confirmação das informações com fontes independentes.</small>
+  </div>;
+}
+
 
 function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onUpdated}:{sessionId:string;transcriptions:Transcript[];groqConfigured:boolean;onUpdated:()=>Promise<void>}) {
   const [busy,setBusy]=useState("");
@@ -721,26 +741,56 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
     try {
       const response=await fetch(API+"/api/sessions/"+sessionId+"/investigate"+(force?"?force=true":""),{method:"POST"});
       const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"A investigação automática não foi concluída.");
+      if(!response.ok)throw new Error(data.detail||"Não foi possível iniciar a investigação.");
+      if(!silent)setMessage("Investigação iniciada em segundo plano. Os resultados serão atualizados enquanto você continua trabalhando.");
       await load();
-      await onUpdated();
-      if(!silent)setMessage("Atualização concluída: "+data.new_claims+" nova(s) afirmação(ões), "+data.researched_claims+" pesquisada(s), "+data.claims_without_results+" sem resultados e "+data.research_failures+" falha(s) de pesquisa.");
     } catch(e) {
-      if(!silent)setError(e instanceof Error?e.message:"Erro na investigação automática.");
-    } finally {
       setInvestigating(false);
+      if(!silent)setError(e instanceof Error?e.message:"Erro ao iniciar a investigação.");
     }
   }
 
   useEffect(()=>{
     let active=true;
     setLoading(true);setError("");
-    load()
-      .then(()=>{if(active&&groqConfigured)void runInvestigation(true);})
-      .catch(e=>{if(active)setError(e.message||"Erro ao carregar.");})
+    load().then(async()=>{
+      if(!active)return;
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/investigation-status");
+      const status=response.ok?await response.json():{status:"idle"};
+      if(!active)return;
+      if(status.status==="running")setInvestigating(true);
+      else if(groqConfigured)void runInvestigation(true);
+    }).catch(e=>{if(active)setError(e.message||"Erro ao carregar.");})
       .finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
   },[sessionId,groqConfigured]);
+
+  useEffect(()=>{
+    if(!investigating)return;
+    let active=true;
+    const poll=async()=>{
+      try {
+        const response=await fetch(API+"/api/sessions/"+sessionId+"/investigation-status");
+        if(!response.ok)return;
+        const data=await response.json();
+        if(!active)return;
+        await load();
+        if(data.status==="completed"){
+          setInvestigating(false);
+          const result=data.result||{};
+          setMessage("Investigação concluída: "+(result.new_claims||0)+" nova(s) afirmação(ões), "+(result.researched_claims||0)+" pesquisada(s), "+(result.claims_without_results||0)+" sem resultados.");
+          await onUpdated();
+        } else if(data.status==="failed"){
+          setInvestigating(false);
+          setError(data.error||"A investigação falhou. As transcrições originais foram preservadas.");
+          await onUpdated();
+        }
+      } catch { /* a próxima consulta tentará novamente */ }
+    };
+    const timer=window.setInterval(()=>{void poll();},1800);
+    void poll();
+    return()=>{active=false;window.clearInterval(timer);};
+  },[investigating,sessionId]);
 
   if(loading)return <Empty text="Carregando afirmações, argumentos e evidências…"/>;
   const statusClass=(status:string)=>status==="Confirmada"?"confirmed":status==="Contradita"?"contradicted":status==="Divergente"?"divergent":status==="Opinião"?"opinion":"unverified";
@@ -754,7 +804,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
 
   return <div className="investigation-layout">
     <div className="form-footer">
-      <span>{investigating?"A IA está analisando as transcrições e pesquisando fontes externas…":groqConfigured?"Processamento automático ativado. Novas transcrições são analisadas e pesquisadas sem preenchimento manual.":"Configure GROQ_API_KEY no backend para ativar a análise e a pesquisa automáticas."}</span>
+      <span>{investigating?"Investigação em andamento. Os resultados aparecem aqui enquanto você continua adicionando áudios e informações.":groqConfigured?"Processamento automático ativado. Novas transcrições são analisadas e pesquisadas sem preenchimento manual.":"Configure GROQ_API_KEY no backend para ativar a análise e a pesquisa automáticas."}</span>
       <button className="secondary-button" disabled={!groqConfigured||investigating} onClick={()=>void runInvestigation(false,true)}>{investigating?"Atualizando…":"Atualizar investigação"}</button>
     </div>
     <small className="editorial-disclaimer">As afirmações e os argumentos são extraídos automaticamente dos áudios. A IA pesquisa as afirmações verificáveis e registra as fontes encontradas na Biblioteca de Evidências. Argumentos são apresentados como raciocínios; suas premissas factuais são verificadas separadamente. As consultas são enviadas a um mecanismo de busca externo. Abra as fontes originais antes de utilizá-las. As classificações são preliminares e exigem revisão editorial.</small>
