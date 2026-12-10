@@ -17,6 +17,8 @@ from bs4 import BeautifulSoup
 from ddgs import DDGS
 from groq import Groq
 
+from .groq_runtime import groq_chat_completion
+
 from . import database
 from .groq_service import analyze_note, analyze_transcription, create_consolidated_text
 
@@ -79,16 +81,6 @@ def _json_response(response: Any) -> dict[str, Any]:
 
 def _extract_note_claims_from_text(content: str, category: str) -> list[dict[str, Any]]:
     client, model = _groq_client()
-    compact_sources = [
-        {
-            "titulo": item.get("title"),
-            "url": item.get("url"),
-            "dominio": item.get("domain"),
-            "conteudo_da_pagina": str(item.get("page_text") or "")[:1800],
-            "pagina_consultada": bool(item.get("page_fetched")),
-        }
-        for item in sources[:4]
-    ]
     response = _groq_completion_with_rate_limit_retry(
         client,
         model=model,
@@ -250,24 +242,9 @@ def _is_public_http_url(url: str) -> bool:
     return bool(addresses)
 
 
-_GROQ_ASSESSMENT_LOCK = Lock()
-
-
 def _groq_completion_with_rate_limit_retry(client: Groq, **kwargs: Any) -> Any:
-    """Serializa avaliações e respeita o tempo de espera informado pela Groq em erros 429."""
-    for attempt in range(3):
-        try:
-            with _GROQ_ASSESSMENT_LOCK:
-                return client.chat.completions.create(**kwargs)
-        except Exception as exc:
-            message = str(exc)
-            is_rate_limit = "429" in message or "rate limit" in message.lower() or "tokens per minute" in message.lower()
-            if not is_rate_limit or attempt == 2:
-                raise
-            match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s", message, re.IGNORECASE)
-            wait_seconds = float(match.group(1)) if match else min(8 * (attempt + 1), 30)
-            time.sleep(min(wait_seconds + 1.0, 60.0))
-    raise RuntimeError("A Groq não concluiu a avaliação após as tentativas de espera.")
+    """Compatibilidade: avaliações e análises compartilham a mesma fila global."""
+    return groq_chat_completion(client, **kwargs)
 
 
 _PAGE_CACHE: dict[str, tuple[float, str]] = {}
