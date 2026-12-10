@@ -9,6 +9,14 @@ from app import database, groq_service, research_service
 
 
 class ResearchServiceTests(unittest.TestCase):
+    def test_search_query_builder_is_deterministic_and_does_not_call_groq(self):
+        claim = 'A UNESCO publicou uma orientação sobre inteligência artificial em 2023.'
+        with patch.object(research_service, '_groq_client', side_effect=AssertionError('não deve chamar IA')):
+            queries = research_service._build_search_queries(claim)
+        self.assertEqual(len(queries), 2)
+        self.assertEqual(queries[0], claim)
+        self.assertIn('UNESCO', queries[1])
+
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         database_url = "sqlite:///" + os.path.join(self.temp_dir.name, "research.db")
@@ -241,7 +249,7 @@ class ResearchServiceTests(unittest.TestCase):
              patch.object(research_service, "_fetch_page_text", return_value="Conteúdo integral da página"):
             results = research_service._search_web("Afirmação de teste verificável.")
 
-        self.assertEqual(calls, ["auto", "bing", "brave"])
+        self.assertEqual(calls, ["auto", "bing"])
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0]["page_fetched"])
         self.assertEqual(results[0]["page_text"], "Conteúdo integral da página")
