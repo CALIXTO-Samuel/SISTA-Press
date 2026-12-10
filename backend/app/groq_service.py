@@ -162,6 +162,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
                     "perguntas_comitiva (lista de objetos com pergunta, motivo, prioridade [Alta, Média ou Baixa], relacionada_a e segmentos_indices), "
                     "pontos_editoriais (lista), limitacoes (lista). "
                     "Gere de 3 a 8 perguntas objetivas para a comitiva de imprensa, priorizando lacunas de informação, dados sem fonte, contradições, critérios de decisão e impactos. "
+                    "As perguntas devem tratar exclusivamente do tema substantivo debatido e de pontos que a comitiva possa esclarecer. É proibido perguntar quem são participantes fictícios, personagens, debatedores inventados ou quem representa cada posição; não pergunte se o debate é simulado, quem criou o áudio, se as falas são fictícias, nem sobre testes, gravações ou funcionamento do aplicativo. Ignore integralmente metadados de simulação e teste ao formular perguntas. "
                     "As perguntas devem ser neutras, específicas e não presumir que uma alegação seja verdadeira. Não repita perguntas já respondidas; gere menos se necessário. "
                     "Não trate um argumento inteiro como fato: identifique sua estrutura e extraia separadamente "
                     "as premissas factuais verificáveis para pesquisa externa. Não omita uma afirmação factual "
