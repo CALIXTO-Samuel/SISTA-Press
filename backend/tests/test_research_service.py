@@ -377,5 +377,70 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertEqual(len(evidence), 0)
 
 
+    def test_rate_limit_retry_waits_and_retries(self):
+        calls = {"count": 0}
+        response = SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))
+        ])
+
+        class FakeCompletions:
+            def create(self, **kwargs):
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    raise RuntimeError("Error code: 429 - rate limit; try again in 0.01s")
+                return response
+
+        client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+        with patch.object(research_service.time, "sleep") as sleep:
+            result = research_service._groq_completion_with_rate_limit_retry(client, model="test")
+
+        self.assertEqual(calls["count"], 2)
+        self.assertEqual(result, response)
+        sleep.assert_called_once()
+
+    def test_long_transcription_is_analyzed_in_multiple_chunks(self):
+        calls = {"count": 0}
+
+        class FakeCompletions:
+            def create(self, **kwargs):
+                index = calls["count"]
+                calls["count"] += 1
+                payload = {
+                    "resumo": f"Resumo do bloco {index + 1}.",
+                    "temas": [f"Tema {index + 1}"],
+                    "argumentos": [{
+                        "argumento": f"Argumento do bloco {index + 1}",
+                        "segmento_indices": [index],
+                        "classificacao": "Forte",
+                        "justificativa_classificacao": "Premissas e conclusão relacionadas.",
+                    }],
+                    "alegacoes": [{
+                        "segmento_indice": index,
+                        "citacao_exata": "",
+                        "alegacao_normalizada": f"Afirmação verificável do bloco {index + 1}.",
+                        "verificavel": True,
+                        "motivo": "Afirmação factual.",
+                    }],
+                }
+                return SimpleNamespace(choices=[
+                    SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False)))
+                ])
+
+        fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+        segments = [
+            {"start": index * 10, "end": (index + 1) * 10, "text": f"Segmento {index}. " + ("conteúdo " * 1100)}
+            for index in range(3)
+        ]
+        with patch.object(groq_service, "Groq", return_value=fake_client):
+            result = groq_service.analyze_transcription(" ".join(item["text"] for item in segments), segments)
+
+        self.assertEqual(calls["count"], 3)
+        self.assertEqual(result["analysis_chunks"], 3)
+        self.assertTrue(result["analysis_complete"])
+        self.assertEqual(len(result["argumentos"]), 3)
+        self.assertTrue(all(item["classificacao"] == "Forte" for item in result["argumentos"]))
+        self.assertEqual(len(result["alegacoes"]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
