@@ -328,8 +328,8 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertEqual(result, "Relatório integrado")
         report_arg, transcripts_arg, notes_arg = editor.call_args.args
         self.assertEqual(len(report_arg["sections"]), 2)
-        self.assertEqual(report_arg["sections"][0]["afirmacoes_investigadas"][0]["estado"], "Confirmada")
-        self.assertEqual(report_arg["sections"][0]["fontes_evidencia"][0]["url"], "https://www.unesco.org/documento")
+        self.assertEqual(report_arg["afirmacoes_investigadas"][0]["status"], "Confirmada")
+        self.assertEqual(report_arg["fontes_evidencia"][0]["url"], "https://www.unesco.org/documento")
         self.assertIn("Primeira seção", transcripts_arg[0]["filename"])
         self.assertIn("Primeira seção", notes_arg[0]["content"])
 
