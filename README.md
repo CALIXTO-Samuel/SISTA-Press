@@ -16,20 +16,16 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - Persistência de sessões, relatórios, transcrições e anotações no SQLite.
 - Formulário de informações do relatório com identificação, horários, contexto, participantes, acontecimentos, perguntas, respostas, decisões, cronologia, observações e situação editorial. O salvamento é automático.
 - Análise editorial individual das anotações, preservando o texto original.
-- Análise estruturada de transcrições pela Groq, com resumo, temas, argumentos, perguntas e respostas, alegações que merecem investigação, possíveis contradições internas, pontos editoriais e limitações.
+- Análise estruturada de transcrições pela Groq, com resumo, temas, argumentos, perguntas e respostas, perguntas de acompanhamento para a comitiva, alegações verificáveis e possíveis contradições.
 - Persistência das análises das transcrições separadamente do texto literal e recuperação após reiniciar o backend.
 - Aba Texto consolidado: gera um rascunho editorial com base nas informações do relatório, transcrições e anotações; o resultado fica salvo no SQLite e pode ser copiado.
 - Ação para apagar todas as análises de IA de uma sessão, preservando transcrições e anotações originais.
 
 **Ainda não implementado:**
-- Checagem factual com pesquisa externa e fontes verificáveis.
-- Biblioteca de fontes e vinculação de evidências a alegações.
-- Atualização manual do texto consolidado quando novos registros são adicionados, pelo botão Atualizar com novos registros.
-- Transcrição progressiva durante a gravação.
-- Armazenamento automático do áudio original no SQLite.
+- Transcrição ao vivo durante a gravação (o fluxo atual começa após o envio do arquivo).
 - Exportação editorial final em PDF.
 
-As telas de Checagem de fatos e Fontes permanecem identificadas como pendentes; a aplicação não inventa pesquisas, fontes nem classificações.
+A checagem factual e a Biblioteca de Evidências já estão implementadas. As classificações continuam preliminares e exigem revisão humana.
 
 ## Princípios editoriais e técnicos
 
@@ -47,7 +43,7 @@ As telas de Checagem de fatos e Fontes permanecem identificadas como pendentes; 
 - **Frontend:** React + TypeScript + Vite.
 - **Backend:** Python + FastAPI.
 - **Banco local:** SQLite em `storage/sista_press.db` na raiz do repositório.
-- **IA:** Groq API, configurada por variáveis de ambiente; análise editorial das anotações sem checagem externa automática. Modelo de análise padrão: `openai/gpt-oss-120b`. A análise de transcrições e anotações usa esse modelo, mas não realiza pesquisa externa.
+- **IA:** Groq API com uma única `GROQ_API_KEY`; transcrição e análise usam modelos configuráveis separadamente. A análise de transcrições e a avaliação de evidências usam `GROQ_ANALYSIS_MODEL`, padrão `openai/gpt-oss-20b`.
 - **Transcrição atual:** envio de arquivo à API Groq; não é streaming de áudio ao vivo.
 
 ## Desenvolvimento local
