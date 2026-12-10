@@ -446,5 +446,68 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertEqual(len(result["alegacoes"]), 3)
 
 
+    def test_www2_camara_is_not_counted_as_an_independent_domain(self):
+        self.assertEqual(
+            research_service._canonical_domain("https://www2.camara.leg.br/legin/lei"),
+            research_service._canonical_domain("https://camara.leg.br/legin/lei"),
+        )
+
+    def test_repeated_claims_in_same_transcript_are_deduplicated_by_normalized_text(self):
+        session = database.create_session("Sessão duplicada", "SISTA IV")
+        saved = database.save_transcription(session["id"], "fala.wav", {
+            "text": "A Lei 14.533 instituiu a PNED. A Lei 14.533 instituiu a PNED.",
+            "segments": [
+                {"start": 0, "end": 2, "text": "A Lei 14.533 instituiu a PNED."},
+                {"start": 3, "end": 5, "text": "A Lei 14.533 instituiu a PNED."},
+            ],
+        })
+        transcript = {
+            "id": saved["id"],
+            "segments": saved["segments"],
+            "analysis": {"analysis": {"alegacoes": [
+                {
+                    "segmento_indice": 0,
+                    "citacao_exata": "A Lei 14.533 instituiu a PNED.",
+                    "alegacao_normalizada": "A Lei 14.533 instituiu a PNED",
+                    "verificavel": True,
+                },
+                {
+                    "segmento_indice": 1,
+                    "citacao_exata": "A Lei 14.533 instituiu a PNED.",
+                    "alegacao_normalizada": "  A LEI 14.533 INSTITUIU A PNED. ",
+                    "verificavel": True,
+                },
+            ]}},
+        }
+        added = research_service._extract_transcript_claims(session["id"], transcript)
+        self.assertEqual(added, 1)
+        claims = database.list_claims(session["id"])
+        self.assertEqual(len(claims), 1)
+
+    def test_json_validation_error_is_retried_once_with_stricter_prompt(self):
+        valid_response = SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content='{"status":"Não verificada"}'))
+        ])
+        calls = []
+        def create(**kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise RuntimeError("400 json_validate_failed")
+            return valid_response
+        fake_client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+        )
+        result = research_service._groq_completion_with_rate_limit_retry(
+            fake_client,
+            model="test-model",
+            max_tokens=1200,
+            messages=[{"role": "system", "content": "Retorne JSON."}],
+        )
+        self.assertIs(result, valid_response)
+        self.assertEqual(len(calls), 2)
+        self.assertLessEqual(calls[1]["max_tokens"], 900)
+        self.assertIn("RECUPERAÇÃO DE FORMATO", calls[1]["messages"][0]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()
