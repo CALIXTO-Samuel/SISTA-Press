@@ -166,6 +166,31 @@ def list_sessions() -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
+def delete_session(session_id: str) -> bool:
+    """Exclui uma sessão e todos os dados vinculados; remove também os áudios internos."""
+    stored_paths: list[Path] = []
+    audio_root = _audio_directory().resolve()
+    with connect() as db:
+        rows = db.execute(
+            "SELECT storage_path FROM audio_files WHERE session_id=?", (session_id,)
+        ).fetchall()
+        for row in rows:
+            stored_path = Path(row["storage_path"]).resolve()
+            if audio_root not in stored_path.parents:
+                raise RuntimeError("Caminho de áudio inválido; exclusão da sessão cancelada.")
+            stored_paths.append(stored_path)
+        cursor = db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+    if cursor.rowcount:
+        for stored_path in stored_paths:
+            stored_path.unlink(missing_ok=True)
+        for directory in {path.parent for path in stored_paths}:
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+    return cursor.rowcount > 0
+
+
 def get_session(session_id: str) -> dict[str, Any] | None:
     with connect() as db:
         row = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
