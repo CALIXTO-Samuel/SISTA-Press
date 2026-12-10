@@ -39,12 +39,12 @@ def edition_prompt_context() -> str:
     concepts = ", ".join(EDITION_CONTEXT["concepts"])
     axes = "; ".join(EDITION_CONTEXT["editorial_axes"])
     return (
-        "CONTEXTO EDITORIAL DA EDIÇÃO — SISTA IV 2027\\n"
-        "Evento: SISTA IV — Simulação Intercolegial do São Tomás de Aquino.\\n"
-        "Datas: 21, 22 e 23 de maio de 2027. Local: Centro Educacional São Tomás de Aquino.\\n"
-        "Tema oficial: DEPENDÊNCIA. Referência conceitual informada pela organização: Amartya Sen.\\n"
-        f"Questão orientadora: {EDITION_CONTEXT['guiding_question']}\\n"
-        f"Conceitos úteis: {concepts}. Eixos possíveis: {axes}.\\n"
+        "CONTEXTO EDITORIAL DA EDIÇÃO — SISTA IV 2027\n"
+        "Evento: SISTA IV — Simulação Intercolegial do São Tomás de Aquino.\n"
+        "Datas: 21, 22 e 23 de maio de 2027. Local: Centro Educacional São Tomás de Aquino.\n"
+        "Tema oficial: DEPENDÊNCIA. Referência conceitual informada pela organização: Amartya Sen.\n"
+        f"Questão orientadora: {EDITION_CONTEXT['guiding_question']}\n"
+        f"Conceitos úteis: {concepts}. Eixos possíveis: {axes}.\n"
         "Use esse contexto apenas para reconhecer relevância e organizar a cobertura. "
         "Não force uma relação com o tema quando ela não estiver sustentada pelo material. "
         "Não trate o enquadramento temático como prova, não presuma posições de delegações "
@@ -54,7 +54,14 @@ def edition_prompt_context() -> str:
     )
 
 def add_edition_context(messages: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Acrescenta o contexto oficial sem modificar mensagens originais."""
+    """Acrescenta o contexto oficial ao prompt de sistema sem alterar os dados do usuário."""
     copied = [dict(message) for message in messages]
-    insertion = {"role": "system", "content": edition_prompt_context()}
-    return [insertion, *copied]
+    context = edition_prompt_context()
+    for message in copied:
+        if message.get("role") == "system":
+            original = str(message.get("content") or "")
+            message["content"] = context + "\\n\\n" + original
+            break
+    else:
+        copied.insert(0, {"role": "system", "content": context})
+    return copied
