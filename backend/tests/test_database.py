@@ -92,6 +92,28 @@ class DatabaseTests(unittest.TestCase):
             "Rascunho inicial.",
         )
 
+    def test_speaker_roster_and_segment_assignments_are_persistent(self):
+        session = database.create_session("Sessão com falantes", "SISTA IV")
+        transcript = database.save_transcription(session["id"], "debate.wav", {
+            "text": "A fala original permanece intacta.",
+            "segments": [
+                {"start": 0, "end": 2, "text": "A fala original permanece intacta."},
+            ],
+        })
+        speaker = database.create_speaker(session["id"], "Debatedora 1", "A favor")
+        saved = database.assign_transcription_speakers(
+            session["id"], transcript["id"], {0: speaker["id"]}
+        )
+        self.assertEqual(saved["segments"][0]["text"], "A fala original permanece intacta.")
+        self.assertEqual(saved["segments"][0]["speaker_name"], "Debatedora 1")
+        loaded = database.get_session(session["id"])
+        self.assertEqual(loaded["transcriptions"][0]["segments"][0]["speaker_id"], speaker["id"])
+        self.assertEqual(database.list_speakers(session["id"])[0]["role"], "A favor")
+        self.assertTrue(database.delete_speaker(session["id"], speaker["id"]))
+        cleared = database.get_session(session["id"])["transcriptions"][0]["segments"][0]
+        self.assertNotIn("speaker_id", cleared)
+        self.assertEqual(cleared["text"], "A fala original permanece intacta.")
+
     def test_notes_are_persisted_separately_from_original_text(self):
         session = database.create_session("Sessão com notas", "SISTA IV")
         note = database.create_note(
