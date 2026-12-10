@@ -7,6 +7,7 @@ from groq import Groq
 
 from .groq_runtime import GroqRequestTooLarge, groq_chat_completion
 from .edition_context import add_edition_context
+from . import jobs
 
 
 def _audio_max_upload_bytes() -> int:
@@ -129,6 +130,10 @@ def _transcribe_chunked(
     merged_segments: list[dict[str, Any]] = []
     merged_text = ""
     for index, (offset, _length, path) in enumerate(chunks, start=1):
+        jobs.progress(
+            10 + int(78 * (index - 1) / max(1, len(chunks))),
+            f"Transcrevendo trecho {index} de {len(chunks)}",
+        )
         result = _transcribe_one(client, model, path.name, path.read_bytes())
         merged_text = _merge_boundary_text(merged_text, result["text"])
         for segment in result["segments"]:
@@ -182,6 +187,7 @@ def transcribe_audio(filename: str, audio_bytes: bytes) -> dict[str, Any]:
         raise RuntimeError("O arquivo de áudio está vazio.")
 
     max_bytes = _audio_max_upload_bytes()
+    jobs.progress(4, "Validando arquivo de áudio")
     client = Groq(api_key=api_key, timeout=300.0, max_retries=1)
     model = os.getenv("GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo")
 
@@ -194,6 +200,7 @@ def transcribe_audio(filename: str, audio_bytes: bytes) -> dict[str, Any]:
         duration: float | None = None
 
         if ffmpeg and ffprobe:
+            jobs.progress(8, "Otimizando áudio para 16 kHz mono")
             candidate = Path(directory) / "normalized.flac"
             try:
                 _run_ffmpeg([
@@ -216,6 +223,7 @@ def transcribe_audio(filename: str, audio_bytes: bytes) -> dict[str, Any]:
                 converted = False
 
         if prepared.stat().st_size <= max_bytes:
+            jobs.progress(12, "Enviando áudio para transcrição")
             result = _transcribe_one(client, model, prepared.name, prepared.read_bytes())
             segments = result["segments"]
             if not segments and result["text"]:
@@ -238,6 +246,7 @@ def transcribe_audio(filename: str, audio_bytes: bytes) -> dict[str, Any]:
                 "Instale FFmpeg e FFprobe para ativar a compressão e a divisão automática."
             )
         duration = duration or _probe_audio_duration(ffprobe, str(prepared))
+        jobs.progress(8, "Dividindo áudio em trechos com sobreposição")
         return _transcribe_chunked(client, model, str(prepared), directory, duration, max_bytes, ffmpeg)
 
 
