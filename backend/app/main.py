@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import database
+from . import database, jobs
 from .groq_service import analyze_note, analyze_transcription, create_consolidated_text, create_overall_consolidated_text, transcribe_audio
 from .research_service import investigate_session
 from .edition_context import EDITION_CONTEXT
@@ -136,6 +136,20 @@ class ManualTranscriptionPayload(BaseModel):
 @app.on_event("startup")
 def startup() -> None:
     database.initialize()
+    jobs.initialize()
+
+
+@app.get("/api/jobs")
+def background_jobs_list() -> list[dict[str, Any]]:
+    return jobs.list_jobs()
+
+
+@app.get("/api/jobs/{job_id}")
+def background_job_get(job_id: str) -> dict[str, Any]:
+    result = jobs.get(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    return result
 
 
 @app.get("/api/health", response_model=HealthResponse)
@@ -333,9 +347,9 @@ def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, 
     return saved
 
 
-@app.post("/api/coverage/consolidate")
+@app.post("/api/coverage/consolidate", status_code=202)
 def coverage_consolidate() -> dict[str, Any]:
-    """Gera relatório geral integrando todas as seções cadastradas."""
+    """Enfileira o relatório geral; a geração continua mesmo se a equipe trocar de aba."""
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
     sections = []
@@ -349,16 +363,13 @@ def coverage_consolidate() -> dict[str, Any]:
         sections.append(section)
     if not sections:
         raise HTTPException(status_code=404, detail="Nenhuma seção foi encontrada.")
-    try:
+    def work() -> dict[str, Any]:
         content = create_overall_consolidated_text(sections)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Não foi possível gerar o relatório geral. Os registros das seções foram preservados.") from exc
-    return {"content": content, "sections_included": len(sections), "updated_at": database.now()}
+        return {"content": content, "sections_included": len(sections), "updated_at": database.now()}
+    return jobs.submit("relatorio_geral", None, work)
 
 
-@app.post("/api/sessions/{session_id}/consolidate")
+@app.post("/api/sessions/{session_id}/consolidate", status_code=202)
 def sessions_consolidate(session_id: str) -> dict[str, Any]:
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
@@ -369,12 +380,13 @@ def sessions_consolidate(session_id: str) -> dict[str, Any]:
     report_payload = dict(session.get("report") or {})
     report_payload["afirmacoes_investigadas"] = database.list_claims(session_id) or []
     report_payload["fontes_evidencia"] = database.list_evidence(session_id) or []
-    try:
-        content = create_consolidated_text(report_payload, session["transcriptions"], notes)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Não foi possível gerar o texto consolidado. Os registros originais foram preservados.") from exc
-    database.save_consolidated_text(session_id, content)
-    return {"content": content, "updated_at": database.now()}
+    transcripts = session["transcriptions"]
+    def work() -> dict[str, Any]:
+        content = create_consolidated_text(report_payload, transcripts, notes)
+        if not database.save_consolidated_text(session_id, content):
+            raise RuntimeError("A sessão foi removida antes de salvar o texto consolidado.")
+        return {"content": content, "updated_at": database.now()}
+    return jobs.submit("texto_da_secao", session_id, work)
 
 
 @app.put("/api/sessions/{session_id}/consolidated-text")
