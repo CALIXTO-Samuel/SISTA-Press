@@ -476,15 +476,17 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
                 "numero": point_number,
                 "conteudo": point,
             })
-        # A transcrição original também entra no relatório em partes literais.
+        # Usa os segmentos temporizados quando existem; recorre ao texto integral
+        # apenas quando a origem não fornece segmentos.
         raw_text = str(item.get("text") or "")
-        for offset in range(0, len(raw_text), 3500):
-            units.append({
-                "tipo": "trecho_da_transcricao_original",
-                "arquivo": filename,
-                "parte": offset // 3500 + 1,
-                "texto_literal": raw_text[offset:offset + 3500],
-            })
+        if not (item.get("segments") or []):
+            for offset in range(0, len(raw_text), 3500):
+                units.append({
+                    "tipo": "trecho_da_transcricao_original",
+                    "arquivo": filename,
+                    "parte": offset // 3500 + 1,
+                    "texto_literal": raw_text[offset:offset + 3500],
+                })
         for argument_number, argument in enumerate(analysis.get("argumentos") or [], start=1):
             if isinstance(argument, dict):
                 units.append({
