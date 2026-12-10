@@ -4,7 +4,7 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.13.0
+## Estado atual — versão 0.14.0
 
 **Implementado:**
 - Interface React + TypeScript.
@@ -134,9 +134,12 @@ Cada anotação pode ser editada ou excluída na própria aba Anotações e obse
 
 As classificações são resultados preliminares de apoio editorial. A ausência de resultados não prova falsidade, e toda conclusão deve ser conferida nas fontes originais.
 
-## Versão 0.13.0 — processamento Groq otimizado
+## Versão 0.14.0 — investigação assíncrona e perguntas editoriais
 
 - A transcrição usa `whisper-large-v3-turbo` por padrão; a análise usa `openai/gpt-oss-20b` por padrão, ambos com a mesma `GROQ_API_KEY`.
+- A investigação é iniciada em segundo plano; a interface não espera a pesquisa terminar para liberar o usuário.
+- O painel consulta o andamento e atualiza afirmações e evidências enquanto a investigação ocorre.
+- A aba Perguntas para a comitiva reúne questões automáticas sobre lacunas, contradições e pontos que exigem esclarecimento.
 - Os modelos podem ser alterados separadamente por `GROQ_TRANSCRIPTION_MODEL` e `GROQ_ANALYSIS_MODEL`.
 - A geração de consultas passou a ser determinística e deixou de consumir uma chamada adicional de IA por afirmação.
 - A pesquisa usa até duas consultas principais e aciona mecanismos alternativos somente quando falta diversidade ou resultado.
