@@ -19,6 +19,40 @@ from .groq_service import analyze_note, analyze_transcription
 
 STATUSES = {"Confirmada", "Contradita", "Divergente", "Não verificada", "Opinião"}
 
+# Lista positiva: redes sociais, fóruns, blogs pessoais, sites opinativos e Wikipédia
+# ficam excluídos por padrão. Novos domínios só entram após avaliação editorial.
+TRUSTED_SOURCE_DOMAINS = {
+    "un.org", "who.int", "unesco.org", "unicef.org", "worldbank.org",
+    "imf.org", "oecd.org", "europa.eu", "ilo.org", "wto.org",
+    "ibge.gov.br", "ipea.gov.br", "gov.br", "planalto.gov.br",
+    "senado.leg.br", "camara.leg.br", "stf.jus.br", "tse.jus.br",
+    "datasus.gov.br", "bcb.gov.br", "in.gov.br", "agenciabrasil.ebc.com.br",
+    "reuters.com", "apnews.com", "afp.com", "bbc.com", "bbc.co.uk",
+    "dw.com", "france24.com", "theguardian.com", "nytimes.com",
+    "washingtonpost.com", "ft.com", "aljazeera.com", "g1.globo.com",
+    "folha.uol.com.br", "estadao.com.br", "valor.globo.com",
+    "cnnbrasil.com.br", "aosfatos.org", "lupa.uol.com.br",
+    "projetocomprova.com.br", "checamos.afp.com",
+    "scielo.br", "scielo.org", "pubmed.ncbi.nlm.nih.gov",
+    "nature.com", "science.org", "cell.com", "plos.org",
+    "frontiersin.org", "springer.com", "link.springer.com",
+    "academic.oup.com", "journals.sagepub.com", "tandfonline.com",
+    "wiley.com", "elsevier.com", "jstor.org", "doi.org",
+}
+
+
+def _is_trusted_source_url(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host or parsed.scheme not in {"http", "https"}:
+        return False
+    if host == "wikipedia.org" or host.endswith(".wikipedia.org"):
+        return False
+    if host in TRUSTED_SOURCE_DOMAINS or any(host.endswith("." + domain) for domain in TRUSTED_SOURCE_DOMAINS):
+        return True
+    # Domínios acadêmicos institucionais reconhecíveis; não libera .org/.com genéricos.
+    return host.endswith((".edu.br", ".edu", ".ac.uk", ".edu.au", ".ac.nz"))
+
 
 def _groq_client() -> tuple[Groq, str]:
     key = os.getenv("GROQ_API_KEY")
@@ -190,7 +224,7 @@ def _is_public_http_url(url: str) -> bool:
 
 def _fetch_page_text(url: str) -> str:
     current = url
-    headers = {"User-Agent": "SISTA-Press/0.8 (+local journalism research)"}
+    headers = {"User-Agent": "SISTA-Press/0.10 (+journalism research)"}
     for _ in range(4):
         if not _is_public_http_url(current):
             return ""
@@ -236,28 +270,34 @@ def _fetch_page_text(url: str) -> str:
 
 def _search_web(query: str) -> list[dict[str, str]]:
     with DDGS() as search:
-        raw = list(search.text(query, region="br-pt", safesearch="moderate", max_results=5))
+        raw = list(search.text(query, region="br-pt", safesearch="moderate", max_results=15))
     results: list[dict[str, str]] = []
     seen: set[str] = set()
     for item in raw:
         url = str(item.get("href") or item.get("url") or "").strip()
         parsed = urlparse(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc or url in seen:
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if not _is_trusted_source_url(url) or url in seen:
             continue
         seen.add(url)
         title = str(item.get("title") or "").strip()[:500]
         snippet = str(item.get("body") or item.get("snippet") or "").strip()[:3000]
         if not title or not snippet:
             continue
-        page_text = _fetch_page_text(url) if len(results) < 3 else ""
+        # Não cadastrar snippets como evidência: a página original precisa ser recuperada.
+        page_text = _fetch_page_text(url)
+        if not page_text:
+            continue
         results.append({
             "title": title,
             "url": url[:2000],
             "snippet": snippet,
             "page_text": page_text,
-            "page_fetched": bool(page_text),
-            "domain": parsed.netloc[:300],
+            "page_fetched": True,
+            "domain": host[:300],
         })
+        if len(results) >= 5:
+            break
     return results
 
 
@@ -271,8 +311,10 @@ def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[
             {
                 "role": "system",
                 "content": (
-                    "Você é um verificador jornalístico. Avalie somente a afirmação e os resultados de busca fornecidos. "
-                    "Dê prioridade ao conteúdo integral recuperado das páginas; snippets de busca são apenas pistas. "
+                    "Você é um verificador jornalístico. Avalie somente a afirmação e o conteúdo integral recuperado das páginas fornecidas. "
+                    "Todas as páginas já passaram por uma lista positiva de domínios governamentais, organizações internacionais, universidades, publicações científicas, imprensa profissional e agências de checagem. "
+                    "Não use snippets como evidência. Se a página não tratar diretamente da afirmação, classifique-a como Neutra. "
+                    "Não associe pessoas, apelidos ou acontecimentos apenas por coincidência de palavras. "
                     "Não invente conteúdo, não presuma que título ou snippet prova a afirmação e não confunda ausência de resultado com falsidade. "
                     "Classifique como Confirmada apenas quando pelo menos duas fontes independentes e confiáveis, com conteúdo de página consultado, sustentarem diretamente a afirmação. "
                     "Classifique como Contradita apenas quando pelo menos duas fontes independentes e confiáveis, com conteúdo de página consultado, a refutarem diretamente. "
@@ -372,19 +414,13 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
         web_sources = []
         search_error = str(exc)[:300]
 
-    sources = list(web_sources)
-    for item in existing_evidence:
-        if not item.get("excerpt") and not item.get("title"):
-            continue
-        parsed = urlparse(item.get("url") or "")
-        sources.append({
-            "title": item.get("title") or parsed.netloc or "Fonte cadastrada",
-            "url": item.get("url") or "",
-            "snippet": item.get("excerpt") or item.get("notes") or "",
-            "page_text": item.get("excerpt") or "",
-            "page_fetched": bool(item.get("excerpt")) and "snippet do mecanismo de busca" not in str(item.get("notes") or "").lower(),
-            "domain": item.get("institution") or parsed.netloc or "Fonte cadastrada",
-        })
+    # Apenas resultados novos, de domínios permitidos e com página recuperada entram na avaliação.
+    sources = [
+        item for item in web_sources
+        if item.get("page_fetched")
+        and bool(item.get("page_text"))
+        and _is_trusted_source_url(item.get("url", ""))
+    ]
 
     if not sources:
         state = "Falha na pesquisa" if search_error else "Sem resultados"
@@ -423,7 +459,10 @@ def _investigate_claim(session_id: str, claim: dict[str, Any]) -> str:
     for index, source in enumerate(sources):
         if not source.get("url") or source["url"] in existing_urls:
             continue
-        relation = relation_by_index.get(index, "Contexto")
+        relation = relation_by_index.get(index, "Neutra")
+        # Resultados sem relação direta com a afirmação não entram na biblioteca.
+        if relation == "Neutra":
+            continue
         if relation not in {"A favor", "Contrária", "Contexto", "Neutra"}:
             relation = "Contexto"
         page_excerpt = excerpt_by_index.get(index)
