@@ -4,6 +4,8 @@ import ipaddress
 import json
 import os
 import socket
+import time
+from threading import Lock
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Any
@@ -59,10 +61,8 @@ def _groq_client() -> tuple[Groq, str]:
     key = os.getenv("GROQ_API_KEY")
     if not key:
         raise RuntimeError("GROQ_API_KEY não está configurada.")
-    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-120b")
-    if model == "llama-3.3-70b-versatile":
-        model = "openai/gpt-oss-120b"
-    return Groq(api_key=key), model
+    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
+    return Groq(api_key=key, timeout=90.0, max_retries=1), model
 
 
 def _json_response(response: Any) -> dict[str, Any]:
@@ -230,7 +230,32 @@ def _is_public_http_url(url: str) -> bool:
     return bool(addresses)
 
 
+_PAGE_CACHE: dict[str, tuple[float, str]] = {}
+_PAGE_CACHE_LOCK = Lock()
+_PAGE_CACHE_TTL_SECONDS = 6 * 60 * 60
+
 def _fetch_page_text(url: str) -> str:
+    """Reutiliza páginas consultadas recentemente durante a execução do backend."""
+    now = time.monotonic()
+    with _PAGE_CACHE_LOCK:
+        cached = _PAGE_CACHE.get(url)
+        if cached and cached[0] > now:
+            return cached[1]
+        if cached:
+            _PAGE_CACHE.pop(url, None)
+    content = _fetch_page_text_uncached(url)
+    if content:
+        with _PAGE_CACHE_LOCK:
+            if len(_PAGE_CACHE) >= 512:
+                expired = [key for key, (expires, _) in _PAGE_CACHE.items() if expires <= now]
+                for key in expired:
+                    _PAGE_CACHE.pop(key, None)
+                if len(_PAGE_CACHE) >= 512:
+                    _PAGE_CACHE.pop(next(iter(_PAGE_CACHE)))
+            _PAGE_CACHE[url] = (now + _PAGE_CACHE_TTL_SECONDS, content)
+    return content
+
+def _fetch_page_text_uncached(url: str) -> str:
     current = url
     headers = {"User-Agent": "SISTA-Press/0.10 (+journalism research)"}
     for _ in range(4):
@@ -277,100 +302,83 @@ def _fetch_page_text(url: str) -> str:
 
 
 def _build_search_queries(claim: str) -> list[str]:
-    """Cria consultas independentes e específicas; mantém uma alternativa se a IA falhar."""
-    words = [word for word in claim.split() if len(word) > 3]
-    phrase = " ".join(words[:9])[:180]
-    fallback = list(dict.fromkeys([
-        claim[:240],
-        f'"{phrase}"' if phrase else claim[:240],
-        (claim[:180] + " dados oficiais estudo relatório").strip(),
-    ]))[:3]
-    try:
-        client, model = _groq_client()
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0.1,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": (
-                    "Você é pesquisador jornalístico. Converta a afirmação em até 4 consultas de busca "
-                    "curtas, específicas e independentes, em português. Priorize documentos originais, "
-                    "dados oficiais, estudos acadêmicos e publicações institucionais. Inclua termos exatos, "
-                    "entidades e datas quando existirem. Não transforme contexto da gravação, metadados, "
-                    "opiniões ou instruções em consultas. Não invente detalhes. Retorne JSON: "
-                    "{\"consultas\":[\"...\"]}."
-                )},
-                {"role": "user", "content": claim[:3000]},
-            ],
-        )
-        items = _json_response(response).get("consultas", [])
-        queries = []
-        if isinstance(items, list):
-            for item in items[:3]:
-                value = str(item or "").strip()
-                if len(value) >= 8 and value not in queries:
-                    queries.append(value[:300])
-        return queries or fallback
-    except Exception:
-        return fallback
-
+    """Gera consultas determinísticas sem uma chamada adicional de IA por afirmação."""
+    cleaned = " ".join(str(claim or "").split()).strip()
+    if not cleaned:
+        return []
+    words = [word.strip('.,;:!?()[]{}"') for word in cleaned.split() if len(word.strip('.,;:!?()[]{}"')) > 3]
+    phrase = " ".join(words[:9])[:160]
+    quoted = '"' + phrase + '"' if phrase else cleaned[:240]
+    candidates = [cleaned[:240], quoted]
+    return list(dict.fromkeys(item for item in candidates if len(item) >= 8))[:2]
 
 def _search_web(query: str) -> list[dict[str, str]]:
-    """Pesquisa em mais de um mecanismo e recupera páginas originais de fontes permitidas."""
-    results: list[dict[str, str]] = []
+    """Pesquisa com poucas chamadas, fallback controlado e recuperação paralela das páginas."""
+    queries = _build_search_queries(query)
+    if not queries:
+        return []
+    candidates: list[dict[str, str]] = []
     seen_urls: set[str] = set()
     seen_domains: set[str] = set()
     errors: list[str] = []
     successful_searches = 0
-    queries = _build_search_queries(query)
 
-    for search_query in queries:
-        for backend in ("auto", "bing", "brave"):
-            try:
-                with DDGS() as search:
-                    raw = list(search.text(
-                        search_query,
-                        region="br-pt",
-                        safesearch="moderate",
-                        max_results=10,
-                        backend=backend,
-                    ))
-                successful_searches += 1
-            except Exception as exc:
-                errors.append(f"{backend}: {str(exc)[:140]}")
+    def collect(search_query: str, backend: str) -> None:
+        nonlocal successful_searches
+        try:
+            with DDGS() as search:
+                raw = list(search.text(search_query, region='br-pt', safesearch='moderate', max_results=10, backend=backend))
+            successful_searches += 1
+        except Exception as exc:
+            errors.append(f'{backend}: {str(exc)[:140]}')
+            return
+        for item in raw:
+            url = str(item.get('href') or item.get('url') or '').strip()
+            if not url or url in seen_urls or not _is_trusted_source_url(url):
                 continue
+            title = str(item.get('title') or '').strip()[:500]
+            if not title:
+                continue
+            host = (urlparse(url).hostname or '').lower().rstrip('.')
+            if not host:
+                continue
+            seen_urls.add(url)
+            seen_domains.add(host.removeprefix('www.'))
+            candidates.append({'title': title, 'url': url[:2000], 'snippet': str(item.get('body') or item.get('snippet') or '').strip()[:3000], 'domain': host[:300], 'search_query': search_query, 'search_backend': backend})
 
-            for item in raw:
-                url = str(item.get("href") or item.get("url") or "").strip()
-                if not url or url in seen_urls or not _is_trusted_source_url(url):
-                    continue
-                title = str(item.get("title") or "").strip()[:500]
-                if not title:
-                    continue
-                seen_urls.add(url)
-                parsed = urlparse(url)
-                host = (parsed.hostname or "").lower().rstrip(".")
-                page_text = _fetch_page_text(url)
-                if not page_text:
-                    continue
-                results.append({
-                    "title": title,
-                    "url": url[:2000],
-                    "snippet": str(item.get("body") or item.get("snippet") or "").strip()[:3000],
-                    "page_text": page_text,
-                    "page_fetched": True,
-                    "domain": host[:300],
-                    "search_query": search_query,
-                    "search_backend": backend,
-                })
-                seen_domains.add(host.removeprefix("www."))
-                if len(results) >= 8:
-                    return results
-            if len(results) >= 3 and len(seen_domains) >= 2:
+    # Primeiro tenta o mecanismo automático com no máximo duas consultas.
+    for search_query in queries:
+        collect(search_query, 'auto')
+        if len(seen_domains) >= 3 or len(candidates) >= 8:
+            break
+
+    # Só consulta mecanismos alternativos quando falta diversidade ou resultado.
+    if len(seen_domains) < 2 and candidates:
+        for backend in ('bing', 'brave'):
+            collect(queries[0], backend)
+            if len(seen_domains) >= 2 or len(candidates) >= 8:
+                break
+    elif not candidates:
+        for backend in ('bing', 'brave'):
+            collect(queries[0], backend)
+            if candidates:
                 break
 
     if successful_searches == 0 and errors:
-        raise RuntimeError("Os mecanismos de pesquisa falharam: " + "; ".join(errors[:3]))
+        raise RuntimeError('Os mecanismos de pesquisa falharam: ' + '; '.join(errors[:3]))
+    candidates = candidates[:12]
+    if not candidates:
+        return []
+    urls = [item['url'] for item in candidates]
+    with ThreadPoolExecutor(max_workers=min(5, len(urls))) as executor:
+        page_texts = list(executor.map(_fetch_page_text, urls))
+    results: list[dict[str, str]] = []
+    for item, page_text in zip(candidates, page_texts):
+        if not page_text:
+            continue
+        results.append({**item, 'page_text': page_text, 'page_fetched': True})
+        if len(results) >= 8:
+            break
     return results
 
 def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[str, Any]:
@@ -628,7 +636,7 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
             return "failed"
 
     # Pesquisa concorrente moderada reduz o tempo total sem sobrecarregar a API ou o SQLite.
-    workers = min(3, max(1, len(pending_claims)))
+    workers = min(4, max(1, len(pending_claims)))
     if pending_claims:
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(investigate_safely, claim) for claim in pending_claims]
