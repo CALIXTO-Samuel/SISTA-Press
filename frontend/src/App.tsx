@@ -26,13 +26,13 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "audio", label: "Áudio", icon: Mic },
   { id: "transcript", label: "Transcrição literal", icon: AudioLines },
   { id: "analysis", label: "Análise da IA", icon: MessageSquareText },
-  { id: "questions", label: "Perguntas para a comitiva", icon: MessageSquareMore },
-  { id: "consolidated", label: "Texto da seção", icon: FileText },
-  { id: "overall", label: "Relatório geral", icon: FileText },
   { id: "factcheck", label: "Afirmações e argumentos", icon: ShieldCheck },
   { id: "sources", label: "Biblioteca de evidências", icon: BookOpen },
+  { id: "consolidated", label: "Texto da seção", icon: FileText },
   { id: "report", label: "Informações do relatório", icon: FileText },
   { id: "notes", label: "Anotações e observações", icon: StickyNote },
+  { id: "overall", label: "Relatório geral", icon: FileText },
+  { id: "questions", label: "Perguntas para a comitiva", icon: MessageSquareMore },
 ];
 const statusLabels: Record<Tab, string> = {
   overview: "Visão geral", sessions: "Sessões", audio: "Captação e gravações",
@@ -46,6 +46,8 @@ function App() {
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
   const [groqConfigured, setGroqConfigured] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [dashboardClaims, setDashboardClaims] = useState<Claim[]>([]);
+  const [dashboardEvidence, setDashboardEvidence] = useState<Evidence[]>([]);
   const [currentSession, setCurrentSession] = useState<Session | null>(null);
   const [report, setReport] = useState<Report>(emptyReport);
   const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
@@ -127,6 +129,27 @@ function App() {
     }, 650);
     return () => window.clearTimeout(timeout);
   }, [report, currentSession?.id, workspaceLoading, apiStatus]);
+
+  useEffect(() => {
+    if (!currentSession || apiStatus !== "online") {
+      setDashboardClaims([]);
+      setDashboardEvidence([]);
+      return;
+    }
+    let active = true;
+    Promise.all([
+      fetch(API + "/api/sessions/" + currentSession.id + "/claims").then(r => r.ok ? r.json() : []),
+      fetch(API + "/api/sessions/" + currentSession.id + "/evidence").then(r => r.ok ? r.json() : []),
+    ]).then(([claims, evidence]) => {
+      if (active) {
+        setDashboardClaims(Array.isArray(claims) ? claims : []);
+        setDashboardEvidence(Array.isArray(evidence) ? evidence : []);
+      }
+    }).catch(() => {
+      if (active) { setDashboardClaims([]); setDashboardEvidence([]); }
+    });
+    return () => { active = false; };
+  }, [currentSession?.id, currentSession?.updated_at, apiStatus]);
 
   const activeLabel = useMemo(() => statusLabels[tab], [tab]);
   const activeSessionId = currentSession?.id ?? "";
@@ -278,7 +301,15 @@ function App() {
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark"><Activity size={21} /></div><div><strong>SISTA Press</strong><span>JORNALISMO · PESQUISA</span></div></div>
         <div className="workspace-label">ESPAÇO DE TRABALHO</div>
-        <nav>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? "nav-item active" : "nav-item"} onClick={() => setTab(id)}><Icon size={17} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
+        <nav className="sidebar-navigation">
+          {[
+            {title:"PAINEL",ids:["overview"]},
+            {title:"SESSÃO",ids:["sessions","audio","transcript"]},
+            {title:"ANÁLISE E APURAÇÃO",ids:["analysis","factcheck","sources"]},
+            {title:"EDIÇÃO E REGISTROS",ids:["consolidated","report","notes","overall"]},
+            {title:"ETAPA FINAL",ids:["questions"]},
+          ].map(group=><div className="nav-group" key={group.title}><span className="nav-group-title">{group.title}</span>{group.ids.map(id=>{const item=navigation.find(entry=>entry.id===id);if(!item)return null;const Icon=item.icon;return <button key={id} className={tab===id?"nav-item active":"nav-item"} onClick={()=>setTab(id)}><Icon size={16} strokeWidth={1.8}/><span>{item.label}</span></button>;})}</div>)}
+        </nav>
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
@@ -290,15 +321,35 @@ function App() {
         {workspaceLoading && <section className="content"><div className="coming-panel"><Activity size={24}/><h2>Carregando espaço de trabalho</h2><p>Conectando ao banco de dados local…</p></div></section>}
         {!workspaceLoading && apiStatus === "offline" && <section className="content"><div className="coming-panel"><CircleHelp size={24}/><h2>Servidor local indisponível</h2><p>Inicie o backend para acessar as sessões e os dados salvos.</p></div></section>}
         {!workspaceLoading && apiStatus === "online" && <>
-          {tab === "overview" && <section className="content">
-            <div className="welcome-row"><div><h2>Central de cobertura</h2><p>Organize gravações, falas, evidências e informações editoriais em um só lugar.</p></div><span className="draft-pill">DADOS ARMAZENADOS LOCALMENTE</span></div>
-            <div className="notice"><ShieldCheck size={19}/><div><strong>Integridade jornalística</strong><p>A transcrição literal é preservada separadamente da análise. As sessões e os relatórios ficam no banco SQLite do computador.</p></div></div>
-            <div className="section-heading"><h3>Sessão atual</h3><span>{sessions.length} registro(s)</span></div>
-            {currentSession && <button className="current-session-card" onClick={()=>setTab("sessions")}><div><strong>{currentSession.title}</strong><span>{currentSession.event || "Evento não informado"}</span></div><span>{currentSession.transcriptions?.length ?? currentSession.transcription_count ?? 0} transcrição(ões)</span></button>}
-            <div className="section-heading"><h3>Áreas de trabalho</h3><span>{navigation.length-1} módulos</span></div>
-            <div className="module-grid">{navigation.slice(1).map(({id,label,icon:Icon},index)=><button className="module-card" key={id} onClick={()=>setTab(id)}><div className="module-icon"><Icon size={19}/></div><strong>{label}</strong><span>{["Organize coberturas e sessões","Grave ou importe áudio","Consulte falas preservadas no banco","Identifique argumentos e temas","Prepare perguntas para aprofundar a apuração","Gere o texto editorial da seção","Integre todas as seções da cobertura","Pesquise e classifique afirmações","Consulte documentos e referências","Preencha os dados do relatório","Registre informações e observações"][index]}</span></button>)}</div>
-            <div className="section-heading"><h3>Estado das integrações</h3></div>
-            <div className="integration-grid"><div className="integration-card"><div className="integration-title"><Activity size={18}/><strong>Servidor local</strong></div><span className="state good">Conectado</span><p>API e banco SQLite ativos.</p></div><div className="integration-card"><div className="integration-title"><Search size={18}/><strong>Groq API</strong></div><span className={groqConfigured?"state good":"state pending"}>{groqConfigured?"Chave detectada":"Aguardando configuração"}</span><p>Transcrição de arquivos disponível.</p></div></div>
+          {tab === "overview" && <section className="content dashboard-content">
+            <div className="welcome-row"><div><h2>Painel da cobertura</h2><p>Uma visão do que já foi registrado, do que está em análise e do que ainda precisa de atenção.</p></div><span className="draft-pill">VISÃO GERAL DA OPERAÇÃO</span></div>
+            {currentSession ? <>
+              <div className="dashboard-session-head"><div><span className="dashboard-kicker">SESSÃO EM FOCO</span><h3>{currentSession.title}</h3><p>{currentSession.event || "Evento não informado"} · Atualizada em {new Date(currentSession.updated_at).toLocaleString("pt-BR")}</p></div><button className="secondary-button" onClick={()=>setTab("sessions")}>Trocar sessão</button></div>
+              <div className="dashboard-metrics">
+                <button className="dashboard-metric" onClick={()=>setTab("audio")}><span>Áudios</span><strong>{currentSession.audio_files?.length ?? 0}</strong><small>Arquivos vinculados</small></button>
+                <button className="dashboard-metric" onClick={()=>setTab("transcript")}><span>Transcrições</span><strong>{currentSession.transcriptions?.length ?? 0}</strong><small>Registros disponíveis</small></button>
+                <button className="dashboard-metric" onClick={()=>setTab("analysis")}><span>Análises concluídas</span><strong>{(currentSession.transcriptions??[]).filter(t=>Boolean(t.analysis?.analysis)).length}</strong><small>De {(currentSession.transcriptions??[]).length} transcrição(ões)</small></button>
+                <button className="dashboard-metric" onClick={()=>setTab("factcheck")}><span>Afirmações</span><strong>{dashboardClaims.length}</strong><small>{dashboardClaims.filter(c=>c.status==="Não verificada").length} não verificadas</small></button>
+                <button className="dashboard-metric" onClick={()=>setTab("sources")}><span>Evidências</span><strong>{dashboardEvidence.length}</strong><small>Referências reunidas</small></button>
+                <button className="dashboard-metric" onClick={()=>setTab("questions")}><span>Perguntas</span><strong>{(currentSession.transcriptions??[]).reduce((sum,t)=>sum+(t.analysis?.analysis.perguntas_comitiva?.length??0),0)}</strong><small>Para a comitiva</small></button>
+              </div>
+              <div className="dashboard-columns">
+                <div className="form-section dashboard-panel"><div className="dashboard-panel-heading"><div><h3>Andamento da cobertura</h3><p>Etapas e registros da sessão selecionada.</p></div></div>
+                  <div className="workflow-list">
+                    <button onClick={()=>setTab("audio")}><span className="workflow-number">01</span><span><strong>Captação de material</strong><small>{(currentSession.audio_files?.length??0)>0?"Há arquivos de áudio vinculados":"Nenhum áudio registrado"}</small></span><b>{(currentSession.audio_files?.length??0)>0?"Registrado":"Pendente"}</b></button>
+                    <button onClick={()=>setTab("transcript")}><span className="workflow-number">02</span><span><strong>Transcrição literal</strong><small>{(currentSession.transcriptions?.length??0)>0?"Texto preservado para consulta":"Aguardando áudio ou texto manual"}</small></span><b>{(currentSession.transcriptions?.length??0)>0?"Registrado":"Pendente"}</b></button>
+                    <button onClick={()=>setTab("analysis")}><span className="workflow-number">03</span><span><strong>Análise editorial</strong><small>Temas, argumentos, alegações e lacunas</small></span><b>{(currentSession.transcriptions??[]).some(t=>t.analysis?.analysis)?"Em andamento / disponível":"Pendente"}</b></button>
+                    <button onClick={()=>setTab("factcheck")}><span className="workflow-number">04</span><span><strong>Apuração e evidências</strong><small>{dashboardClaims.length} afirmação(ões) · {dashboardEvidence.length} evidência(s)</small></span><b>{dashboardClaims.length?"Em apuração":"Pendente"}</b></button>
+                    <button onClick={()=>setTab("consolidated")}><span className="workflow-number">05</span><span><strong>Texto da seção</strong><small>{currentSession.report?.consolidated_updated_at?"Rascunho salvo":"Ainda não há texto consolidado"}</small></span><b>{currentSession.report?.consolidated_updated_at?"Salvo":"Pendente"}</b></button>
+                  </div>
+                </div>
+                <div className="form-section dashboard-panel"><div className="dashboard-panel-heading"><div><h3>Dados editoriais</h3><p>Informações básicas do relatório.</p></div><button className="text-link-button" onClick={()=>setTab("report")}>Abrir relatório</button></div>
+                  <dl className="dashboard-details"><div><dt>Evento</dt><dd>{currentSession.report?.event||currentSession.event||"Não informado"}</dd></div><div><dt>Data</dt><dd>{currentSession.report?.date||"Não informada"}</dd></div><div><dt>Local</dt><dd>{currentSession.report?.location||"Não informado"}</dd></div><div><dt>Comissão / tribunal</dt><dd>{currentSession.report?.committee||"Não informado"}</dd></div><div><dt>Tema</dt><dd>{currentSession.report?.topic||"Não informado"}</dd></div><div><dt>Situação editorial</dt><dd>{currentSession.report?.editorialStatus||"Em preparação"}</dd></div></dl>
+                  <div className="dashboard-shortcuts"><button onClick={()=>setTab("report")}>Completar informações</button><button onClick={()=>setTab("notes")}>Ver anotações</button><button onClick={()=>setTab("overall")}>Relatório geral</button></div>
+                </div>
+              </div>
+            </> : <div className="form-section"><Empty text="Nenhuma sessão selecionada. Crie ou selecione uma sessão para acompanhar a cobertura."/><button className="secondary-button" onClick={()=>setTab("sessions")}>Abrir sessões</button></div>}
+            <div className="dashboard-integrations"><span><i className={apiStatus==="online"?"status-light on":"status-light"}/>Servidor local {apiStatus==="online"?"conectado":"indisponível"}</span><span><i className={groqConfigured?"status-light on":"status-light"}/>Groq {groqConfigured?"configurada":"não configurada"}</span><span>Banco local · SQLite</span></div>
           </section>}
           {tab === "sessions" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Gerenciar sessões</h2><p>Cada sessão mantém seu próprio relatório e suas transcrições.</p></div><span className="autosave">{sessions.length} sessão(ões)</span></div>
