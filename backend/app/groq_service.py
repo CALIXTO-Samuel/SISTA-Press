@@ -230,9 +230,9 @@ def analyze_transcription(\n    text: str,\n    segments: list[dict[str, Any]],\
     def split_chunk(chunk: list[dict[str, Any]], label: str, depth: int) -> None:
         if depth >= 6:
             raise RuntimeError(f"O bloco {label} atingiu o limite de divisões automáticas.")
-        split_nodes.add(label)
-        persist_checkpoint()
         if len(chunk) > 1:
+            split_nodes.add(label)
+            persist_checkpoint()
             midpoint = len(chunk) // 2
             process_chunk(chunk[:midpoint], f"{label}.1", depth + 1)
             process_chunk(chunk[midpoint:], f"{label}.2", depth + 1)
@@ -241,6 +241,8 @@ def analyze_transcription(\n    text: str,\n    segments: list[dict[str, Any]],\
         segment_text = str(segment.get("text") or "")
         if len(segment_text) <= 1800:
             raise RuntimeError(f"O bloco {label} é pequeno demais para nova divisão automática.")
+        split_nodes.add(label)
+        persist_checkpoint()
         midpoint = len(segment_text) // 2
         overlap = min(180, max(0, midpoint // 10))
         first = {**segment, "text": segment_text[:midpoint + overlap]}
