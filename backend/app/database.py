@@ -895,8 +895,12 @@ def delete_speaker(session_id: str, speaker_id: str) -> bool:
         for row in rows:
             segments = json.loads(row["segments_json"] or "[]")
             changed = False
-            for segment in segments:
+            for index, segment in enumerate(segments):
                 if segment.get("speaker_id") == speaker_id:
+                    db.execute(
+                        "UPDATE claims SET speaker='',updated_at=? WHERE transcription_id=? AND segment_index=?",
+                        (now(), row["id"], index),
+                    )
                     segment.pop("speaker_id", None)
                     segment.pop("speaker_name", None)
                     changed = True
@@ -906,6 +910,7 @@ def delete_speaker(session_id: str, speaker_id: str) -> bool:
                     (json.dumps(segments, ensure_ascii=False), row["id"]),
                 )
         db.execute("DELETE FROM speakers WHERE id=? AND session_id=?", (speaker_id, session_id))
+        _invalidate_consolidated_text(db, session_id)
     return True
 
 
@@ -944,4 +949,10 @@ def assign_transcription_speakers(
             "UPDATE transcriptions SET segments_json=? WHERE id=? AND session_id=?",
             (json.dumps(segments, ensure_ascii=False), transcription_id, session_id),
         )
+        for index, speaker_id in assignments.items():
+            db.execute(
+                "UPDATE claims SET speaker=?,updated_at=? WHERE transcription_id=? AND segment_index=?",
+                (speakers.get(speaker_id, ""), now(), transcription_id, index),
+            )
+        _invalidate_consolidated_text(db, session_id)
     return {"saved": True, "segments": segments}
