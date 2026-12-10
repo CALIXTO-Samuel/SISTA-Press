@@ -536,27 +536,39 @@ O plano técnico completo, com diagnóstico, arquitetura proposta, fases de impl
 
 ### Diagnóstico técnico da versão 0.17.0
 
-A implementação atual já divide transcrições em blocos, faz retentativas básicas para erros 429, pesquisa afirmações em segundo plano e preserva parte dos resultados quando uma etapa falha. Isso ainda não elimina os problemas de limite de tokens:
+A versão em desenvolvimento já possui um coordenador compartilhado para chamadas de chat da Groq, orçamento conservador de tokens, fila serial, espera por janela TPM e retentativas para erros 429. A consolidação também passou a processar registros em pacotes menores, e as chamadas de análise de transcrição usam blocos menores.
 
-- As chamadas da análise de transcrição e da avaliação de afirmações usam mecanismos de espera separados. Não há um coordenador global de consumo para todas as chamadas Groq.
-- As retentativas atuais são limitadas a três tentativas e a espera é limitada a 60 segundos. Isso pode ser insuficiente quando a janela de limite informada pela API é maior.
-- O tamanho dos blocos é definido principalmente por caracteres, não por estimativa de tokens.
-- A consolidação e o relatório geral ainda aplicam limites por quantidade de argumentos, afirmações, evidências, anotações e transcrições. Esses limites podem deixar conteúdo de fora.
-- O estado dos trabalhos em segundo plano fica em memória; uma reinicialização do backend não oferece retomada durável dos checkpoints.
+**Correções incluídas nesta revisão:**
 
-### Direção de implementação
+- Análise de transcrição, análise de anotações, extração de afirmações, avaliação de fontes e consolidação passam pelo mesmo coordenador.
+- Estimativa conservadora de tokens de entrada mais o orçamento de saída antes de enviar a chamada.
+- Reserva de consumo em uma janela móvel de 60 segundos, com limite de segurança configurável.
+- Retentativas configuráveis, com leitura do tempo de espera informado pela API, inclusive esperas superiores a um minuto.
+- Rejeição local e explícita de uma chamada estimada acima do orçamento seguro, antes de consumir a API.
+- Consolidação em pacotes menores, incluindo transcrições, argumentos, anotações, afirmações e evidências sem os antigos limites fixos de quantidade.
+- Correção da extração de afirmações de anotações, que referenciava uma variável inexistente.
+- Alinhamento do endpoint `/api/config` com a versão 0.17.0.
 
-1. Centralizar todas as chamadas Groq em uma fila compartilhada, com concorrência controlada e orçamento conservador de tokens.
-2. Estimar tokens de entrada e saída antes de cada chamada, mantendo margem de segurança.
-3. Respeitar o tempo de espera informado pela API, com backoff e jitter, sem repetir chamadas prematuramente.
-4. Persistir jobs, tentativas e checkpoints no SQLite para retomar tarefas após falhas ou reinicializações.
-5. Consolidar relatórios em etapas hierárquicas, sem cortes silenciosos de registros.
-6. Exibir progresso e pendências reais, distinguindo tarefa concluída, parcial, aguardando limite e falha.
-7. Validar o fluxo com gravações reais de diferentes durações e testes de integração com a conta Groq configurada.
+### Configuração do limitador
 
-**Importante:** o limite TPM/RPM é determinado pelo modelo, plano e organização na Groq. O SISTA Press pode controlar o ritmo, reduzir o tamanho das chamadas e aguardar a liberação da cota; não pode aumentar ou contornar o limite contratado. Nenhuma IA ou pesquisa aberta oferece erro zero. Quando as fontes forem insuficientes, o sistema deve manter a afirmação como Não verificada.
+Os controles estão no `.env.example` e podem ser ajustados no `.env` local:
 
-A lista de funcionalidades implementadas e as limitações atuais permanece na seção seguinte. Os itens do Notion são um plano de evolução e não devem ser interpretados como recursos já entregues.
+- `SISTA_GROQ_TPM_LIMIT`: limite TPM da conta/modelo; padrão 8000.
+- `SISTA_GROQ_TPM_SAFETY_FACTOR`: fração reservada como margem de segurança; padrão 0.72.
+- `SISTA_GROQ_MIN_INTERVAL_SECONDS`: intervalo mínimo entre chamadas; padrão 1 segundo.
+- `SISTA_GROQ_MAX_ATTEMPTS`: tentativas para erros temporários; padrão 5.
+
+A estimativa de tokens é deliberadamente conservadora e não substitui a medição oficial da Groq. Se a conta tiver outro limite, o valor de TPM deve ser ajustado. O coordenador reduz colisões entre chamadas, mas não aumenta nem contorna a cota da API.
+
+### O que ainda precisa ser concluído e validado
+
+- Persistir jobs e checkpoints no SQLite para retomar tarefas após reinicialização do backend.
+- Testar a estimativa e a fila com os limites reais da conta Groq e gravações longas.
+- Tratar respostas truncadas ou JSON incompleto com divisão adaptativa do bloco, em vez de apenas encerrar a etapa com erro.
+- Melhorar o acompanhamento de progresso por bloco, afirmação e fonte na interface.
+- Validar a cobertura do relatório gerado e a diversidade real das fontes em casos complexos.
+
+**Importante:** nenhuma IA ou pesquisa aberta oferece erro zero. O sistema deve preservar a origem, declarar falhas e manter afirmações como Não verificadas quando as fontes forem insuficientes. Os itens pendentes acima não devem ser apresentados como recursos já concluídos.
 
 ---
 
