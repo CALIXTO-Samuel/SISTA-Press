@@ -212,6 +212,110 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertEqual(result["alegacoes"][0]["citacao_exata"], "")
         self.assertIsNone(result["alegacoes"][1]["segmento_indice"])
 
+    def test_search_uses_alternative_engines_when_auto_backend_fails(self):
+        calls = []
+
+        class FakeSearch:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def text(self, query, **kwargs):
+                backend = kwargs.get("backend")
+                calls.append(backend)
+                if backend == "auto":
+                    raise RuntimeError("provider unavailable")
+                if backend == "bing":
+                    return [{
+                        "href": "https://www.ibge.gov.br/exemplo",
+                        "title": "Fonte oficial",
+                        "body": "Resumo da busca",
+                    }]
+                return []
+
+        with patch.object(research_service, "_build_search_queries", return_value=["consulta de teste"]), \
+             patch.object(research_service, "DDGS", FakeSearch), \
+             patch.object(research_service, "_fetch_page_text", return_value="Conteúdo integral da página"):
+            results = research_service._search_web("Afirmação de teste verificável.")
+
+        self.assertEqual(calls, ["auto", "bing", "brave"])
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]["page_fetched"])
+        self.assertEqual(results[0]["page_text"], "Conteúdo integral da página")
+
+    def test_assessment_failure_is_marked_for_retry_not_as_completed(self):
+        session = database.create_session("Sessão com falha de avaliação", "SISTA IV")
+        claim = database.create_claim(session["id"], {
+            "normalized_claim": "A cidade possui três hospitais.",
+            "status": "Não verificada",
+        })
+        sources = [{
+            "title": "Fonte oficial",
+            "url": "https://www.ibge.gov.br/exemplo",
+            "snippet": "Resumo",
+            "page_text": "Conteúdo recuperado.",
+            "page_fetched": True,
+            "domain": "ibge.gov.br",
+        }]
+        with patch.object(research_service, "_search_web", return_value=sources), \
+             patch.object(research_service, "_assess_claim", side_effect=RuntimeError("modelo indisponível")):
+            result = research_service._investigate_claim(session["id"], claim)
+
+        saved = database.list_claims(session["id"])[0]
+        self.assertEqual(result, "failed")
+        self.assertEqual(saved["research_status"], "Falha na análise")
+        self.assertEqual(saved["status"], "Não verificada")
+
+    def test_overall_report_passes_all_sections_claims_and_sources_to_editor(self):
+        sections = [{
+            "id": "section-1",
+            "title": "Primeira seção",
+            "event": "SISTA IV",
+            "report": {"topic": "Educação e IA"},
+            "transcriptions": [{"filename": "fala.mp3", "text": "Texto da fala.", "analysis": None}],
+            "notes": [{"category": "observacao", "content": "Anotação."}],
+            "claims": [{
+                "id": "claim-1",
+                "normalized_claim": "A UNESCO publicou uma orientação em 2023.",
+                "exact_quote": "A UNESCO publicou uma orientação.",
+                "status": "Confirmada",
+                "confidence": "Alta",
+                "research_status": "Concluída",
+                "rationale": "Duas fontes independentes sustentam a afirmação.",
+                "research_query": "UNESCO orientação 2023",
+            }],
+            "evidence": [{
+                "claim_id": "claim-1",
+                "title": "Documento da UNESCO",
+                "institution": "UNESCO",
+                "url": "https://www.unesco.org/documento",
+                "excerpt": "Trecho original.",
+                "relation": "A favor",
+                "notes": "Página consultada.",
+            }],
+        }, {
+            "id": "section-2",
+            "title": "Segunda seção",
+            "event": "SISTA IV",
+            "report": {},
+            "transcriptions": [],
+            "notes": [],
+            "claims": [],
+            "evidence": [],
+        }]
+        with patch.object(groq_service, "create_consolidated_text", return_value="Relatório integrado") as editor:
+            result = groq_service.create_overall_consolidated_text(sections)
+
+        self.assertEqual(result, "Relatório integrado")
+        report_arg, transcripts_arg, notes_arg = editor.call_args.args
+        self.assertEqual(len(report_arg["sections"]), 2)
+        self.assertEqual(report_arg["sections"][0]["afirmacoes_investigadas"][0]["estado"], "Confirmada")
+        self.assertEqual(report_arg["sections"][0]["fontes_evidencia"][0]["url"], "https://www.unesco.org/documento")
+        self.assertIn("Primeira seção", transcripts_arg[0]["filename"])
+        self.assertIn("Primeira seção", notes_arg[0]["content"])
+
 
 if __name__ == "__main__":
     unittest.main()
