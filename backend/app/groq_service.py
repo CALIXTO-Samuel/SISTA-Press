@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Callable
 
 from groq import Groq
 
@@ -127,7 +127,7 @@ def _groq_chat_with_retry(client: Groq, **kwargs: Any) -> Any:
     return groq_chat_completion(client, **kwargs)
 
 
-def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str, Any]:
+def analyze_transcription(\n    text: str,\n    segments: list[dict[str, Any]],\n    resume_state: dict[str, Any] | None = None,\n    checkpoint_callback: Callable[[dict[str, Any]], None] | None = None,\n) -> dict[str, Any]:
     """Analisa todos os segmentos em blocos limitados, sem truncar silenciosamente o áudio."""
     import json
 
@@ -201,9 +201,60 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         "Não presuma que uma alegação seja verdadeira. Use os índices globais fornecidos em cada segmento."
     )
 
+    saved_partial = resume_state or {}
+    completed_by_label = {
+        str(item.get("label")): item.get("result")
+        for item in (saved_partial.get("partial_chunk_results") or [])
+        if isinstance(item, dict) and item.get("label") and isinstance(item.get("result"), dict)
+    }
+    split_nodes = set(str(item) for item in (saved_partial.get("split_nodes") or []))
     chunk_results: list[dict[str, Any]] = []
 
+    def persist_checkpoint() -> None:
+        if checkpoint_callback is None:
+            return
+        checkpoint_callback({
+            "analysis_version": 4,
+            "analysis_complete": False,
+            "analysis_chunks": len(chunks),
+            "analysis_chunks_completed": len(completed_by_label),
+            "partial_chunk_results": [
+                {"label": label, "result": result}
+                for label, result in completed_by_label.items()
+            ],
+            "split_nodes": sorted(split_nodes),
+            "model": model,
+            "disclaimer": "Análise parcial salva automaticamente. Ainda não representa uma análise completa.",
+        })
+
+    def split_chunk(chunk: list[dict[str, Any]], label: str, depth: int) -> None:
+        if depth >= 6:
+            raise RuntimeError(f"O bloco {label} atingiu o limite de divisões automáticas.")
+        split_nodes.add(label)
+        persist_checkpoint()
+        if len(chunk) > 1:
+            midpoint = len(chunk) // 2
+            process_chunk(chunk[:midpoint], f"{label}.1", depth + 1)
+            process_chunk(chunk[midpoint:], f"{label}.2", depth + 1)
+            return
+        segment = chunk[0]
+        segment_text = str(segment.get("text") or "")
+        if len(segment_text) <= 1800:
+            raise RuntimeError(f"O bloco {label} é pequeno demais para nova divisão automática.")
+        midpoint = len(segment_text) // 2
+        overlap = min(180, max(0, midpoint // 10))
+        first = {**segment, "text": segment_text[:midpoint + overlap]}
+        second = {**segment, "text": segment_text[max(0, midpoint - overlap):]}
+        process_chunk([first], f"{label}.a", depth + 1)
+        process_chunk([second], f"{label}.b", depth + 1)
+
     def process_chunk(chunk: list[dict[str, Any]], label: str, depth: int = 0) -> None:
+        if label in completed_by_label:
+            chunk_results.append(completed_by_label[label])
+            return
+        if label in split_nodes:
+            split_chunk(chunk, label, depth)
+            return
         try:
             response = _groq_chat_with_retry(
                 client,
@@ -229,26 +280,15 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
             result = json.loads(raw)
             if not isinstance(result, dict):
                 raise ValueError("A IA retornou uma estrutura que não é um objeto JSON.")
+            completed_by_label[label] = result
             chunk_results.append(result)
+            persist_checkpoint()
             return
         except (json.JSONDecodeError, ValueError, GroqRequestTooLarge) as exc:
-            if depth >= 6:
-                raise RuntimeError(f"Não foi possível concluir o bloco {label}, mesmo após dividi-lo: {exc}") from exc
-            if len(chunk) > 1:
-                midpoint = len(chunk) // 2
-                process_chunk(chunk[:midpoint], f"{label}.1", depth + 1)
-                process_chunk(chunk[midpoint:], f"{label}.2", depth + 1)
-                return
-            segment = chunk[0]
-            segment_text = str(segment.get("text") or "")
-            if len(segment_text) <= 1800:
-                raise RuntimeError(f"A IA não conseguiu devolver JSON completo para o trecho {label}: {exc}") from exc
-            midpoint = len(segment_text) // 2
-            overlap = min(180, max(0, midpoint // 10))
-            first = {**segment, "text": segment_text[:midpoint + overlap]}
-            second = {**segment, "text": segment_text[max(0, midpoint - overlap):]}
-            process_chunk([first], f"{label}.a", depth + 1)
-            process_chunk([second], f"{label}.b", depth + 1)
+            try:
+                split_chunk(chunk, label, depth)
+            except RuntimeError as split_error:
+                raise RuntimeError(f"Não foi possível concluir o bloco {label}: {split_error}") from exc
 
     for chunk_number, chunk in enumerate(chunks, start=1):
         process_chunk(chunk, f"{chunk_number}/{len(chunks)}")
