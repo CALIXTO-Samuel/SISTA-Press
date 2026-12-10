@@ -4,7 +4,7 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.6.0
+## Estado atual — versão 0.13.0
 
 **Implementado:**
 - Interface React + TypeScript.
@@ -133,3 +133,17 @@ Cada anotação pode ser editada ou excluída na própria aba Anotações e obse
 - Avisos técnicos de simulação e teste não devem ser extraídos como afirmações jornalísticas.
 
 As classificações são resultados preliminares de apoio editorial. A ausência de resultados não prova falsidade, e toda conclusão deve ser conferida nas fontes originais.
+
+## Versão 0.13.0 — processamento Groq otimizado
+
+- A transcrição usa `whisper-large-v3-turbo` por padrão; a análise usa `openai/gpt-oss-20b` por padrão, ambos com a mesma `GROQ_API_KEY`.
+- Os modelos podem ser alterados separadamente por `GROQ_TRANSCRIPTION_MODEL` e `GROQ_ANALYSIS_MODEL`.
+- A geração de consultas passou a ser determinística e deixou de consumir uma chamada adicional de IA por afirmação.
+- A pesquisa usa até duas consultas principais e aciona mecanismos alternativos somente quando falta diversidade ou resultado.
+- O carregamento das páginas encontradas é paralelo, com limite de cinco conexões simultâneas.
+- Páginas consultadas ficam em cache temporário de seis horas durante a execução do backend.
+- A investigação pode processar até quatro afirmações em paralelo.
+- A chamada de transcrição não bloqueia mais o event loop do FastAPI.
+- O limite de envio do aplicativo foi ampliado para 95 MiB, abaixo do teto documentado de 100 MB da Groq.
+
+A transcrição literal continua preservada. A aceleração não reduz os critérios de classificação: confirmações e contradições ainda exigem fontes independentes e páginas efetivamente consultadas.
