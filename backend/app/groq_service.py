@@ -262,31 +262,32 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
         section_title = str(section.get("title") or "Seção sem título")
         report = section.get("report") or {}
         report_data = {
-            key: value for key, value in report.items()
+            key: (value[:1800] if isinstance(value, str) else value)
+            for key, value in report.items()
             if key not in {"consolidated_text", "consolidated_updated_at"}
         }
         raw_claims = section.get("claims") or []
         claims = [{
-            "afirmacao": item.get("normalized_claim", ""),
-            "citacao_original": item.get("exact_quote", ""),
+            "afirmacao": str(item.get("normalized_claim") or "")[:900],
+            "citacao_original": str(item.get("exact_quote") or "")[:450],
             "estado": item.get("status", "Não verificada"),
             "confianca": item.get("confidence", ""),
             "situacao_pesquisa": item.get("research_status", "Pendente"),
-            "justificativa": item.get("rationale", ""),
-            "consulta": item.get("research_query", ""),
-            "origem": item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"),
+            "justificativa": str(item.get("rationale") or "")[:650],
+            "consulta": str(item.get("research_query") or "")[:350],
+            "origem": str(item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"))[:180],
             "claim_id": item.get("id"),
-        } for item in raw_claims[:80]]
-        claim_by_id = {item.get("id"): item.get("normalized_claim", "") for item in raw_claims}
+        } for item in raw_claims[:30]]
+        claim_by_id = {item.get("id"): str(item.get("normalized_claim") or "")[:900] for item in raw_claims}
         evidence = [{
             "afirmacao": claim_by_id.get(item.get("claim_id"), ""),
-            "titulo": item.get("title", ""),
-            "instituicao": item.get("institution", ""),
-            "url": item.get("url", ""),
-            "trecho": str(item.get("excerpt") or "")[:1200],
+            "titulo": str(item.get("title") or "")[:220],
+            "instituicao": str(item.get("institution") or "")[:180],
+            "url": str(item.get("url") or "")[:700],
+            "trecho": str(item.get("excerpt") or "")[:650],
             "relacao": item.get("relation", "Contexto"),
-            "observacao": item.get("notes", ""),
-        } for item in (section.get("evidence") or [])[:120]]
+            "observacao": str(item.get("notes") or "")[:350],
+        } for item in (section.get("evidence") or [])[:45]]
         combined_report["sections"].append({
             "section": section_title,
             "event": section.get("event", ""),
