@@ -272,10 +272,11 @@ async def transcription_file(
     if extension not in allowed:
         raise HTTPException(status_code=415, detail="Formato de áudio não suportado.")
 
-    data = await file.read()
+    max_upload_bytes = 95 * 1024 * 1024
+    data = await file.read(max_upload_bytes + 1)
     if not data:
         raise HTTPException(status_code=400, detail="O arquivo está vazio.")
-    if len(data) > 95 * 1024 * 1024:
+    if len(data) > max_upload_bytes:
         raise HTTPException(status_code=413, detail="O arquivo excede o limite seguro de 95 MiB aceito pelo SISTA Press.")
     if session_id and database.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
