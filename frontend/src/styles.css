@@ -85,3 +85,6 @@
 .relevance.high{background:#472528;color:#f19a9d}
 .relevance.low{background:#26323a;color:#a6b4be}
 @media(max-width:700px){.question-head{align-items:flex-start;flex-direction:column}}
+
+
+.manual-transcript-form .field{display:flex;flex-direction:column;gap:8px;margin:13px 0}.manual-transcript-form .field>span{font-size:11px;color:#aebbc4}.manual-transcript-form .field input,.manual-transcript-form .field textarea{width:100%;background:#0e171e;border:1px solid #34434e;border-radius:7px;color:#e7edf1;padding:11px 12px;font:inherit;font-size:12px;line-height:1.65;outline:none}.manual-transcript-form .field textarea{resize:vertical;min-height:220px;white-space:pre-wrap}.manual-transcript-form .field input:focus,.manual-transcript-form .field textarea:focus{border-color:#4a9d93;box-shadow:0 0 0 2px #4a9d9320}.manual-transcript-help{padding:13px 15px;border:1px solid #34434e;border-radius:8px;background:#111c24;color:#aebbc4;font-size:11px;line-height:1.65}.manual-transcript-help strong{color:#dce5e9}.manual-transcript-help p{margin:5px 0 0}
