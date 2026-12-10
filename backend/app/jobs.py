@@ -20,6 +20,7 @@ def initialize() -> None:
                 id TEXT PRIMARY KEY,
                 kind TEXT NOT NULL,
                 session_id TEXT,
+                idempotency_key TEXT,
                 status TEXT NOT NULL,
                 progress INTEGER NOT NULL DEFAULT 0,
                 stage TEXT NOT NULL DEFAULT '',
@@ -31,6 +32,10 @@ def initialize() -> None:
             )
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_background_jobs_status ON background_jobs(status, created_at)")
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(background_jobs)").fetchall()}
+        if "idempotency_key" not in columns:
+            db.execute("ALTER TABLE background_jobs ADD COLUMN idempotency_key TEXT")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_background_jobs_idempotency ON background_jobs(idempotency_key,status)")
         # A process restart cannot safely resume a request to an external AI provider.
         # Preserve its record and make the interruption explicit instead of duplicating cost.
         db.execute("""
@@ -76,15 +81,22 @@ def _run(job_id: str, work: Callable[[], Any]) -> None:
         _current_job.job_id = None
 
 
-def submit(kind: str, session_id: str | None, work: Callable[[], Any]) -> dict[str, Any]:
+def submit(kind: str, session_id: str | None, work: Callable[[], Any], dedupe_key: str | None = None) -> dict[str, Any]:
     job_id = str(uuid4())
     with _lock:
         with database.connect() as db:
+            if dedupe_key:
+                existing = db.execute(
+                    "SELECT * FROM background_jobs WHERE idempotency_key=? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1",
+                    (dedupe_key,),
+                ).fetchone()
+                if existing:
+                    return _row(existing)
             db.execute("""
                 INSERT INTO background_jobs
-                (id,kind,session_id,status,progress,stage,created_at)
-                VALUES(?,?,?,'queued',0,'Na fila',?)
-            """, (job_id, kind, session_id, database.now()))
+                (id,kind,session_id,idempotency_key,status,progress,stage,created_at)
+                VALUES(?,?,?,?,'queued',0,'Na fila',?)
+            """, (job_id, kind, session_id, dedupe_key, database.now()))
         _executor.submit(_run, job_id, work)
     return get(job_id) or {"job_id": job_id, "status": "queued"}
 
