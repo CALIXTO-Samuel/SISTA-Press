@@ -229,7 +229,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
             raise RuntimeError(f"A IA retornou estrutura inválida no bloco {chunk_number}/{len(chunks)}.")
         chunk_results.append(result)
 
-    def merge_list(key: str, limit: int = 120) -> list[Any]:
+    def merge_list(key: str, limit: int | None = None) -> list[Any]:
         merged: list[Any] = []
         seen: set[str] = set()
         for result in chunk_results:
@@ -241,7 +241,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
                 if marker not in seen:
                     seen.add(marker)
                     merged.append(item)
-                if len(merged) >= limit:
+                if limit is not None and len(merged) >= limit:
                     return merged
         return merged
 
@@ -249,7 +249,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         if not isinstance(values, list):
             return []
         return [
-            index for index in values[:40]
+            index for index in values
             if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(source_segments)
         ]
 
@@ -297,11 +297,11 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
     summaries = [str(item.get("resumo") or "").strip() for item in chunk_results if str(item.get("resumo") or "").strip()]
     normalized = {
         "resumo": " ".join(summaries)[:7000],
-        "temas": [str(x)[:300] for x in merge_list("temas", 60)],
-        "argumentos": arguments[:120],
-        "perguntas_respostas": [item for item in merge_list("perguntas_respostas", 80) if isinstance(item, dict)],
-        "alegacoes": allegations[:120],
-        "contradicoes_internas": [item for item in merge_list("contradicoes_internas", 60) if isinstance(item, dict)],
+        "temas": [str(x)[:300] for x in merge_list("temas")],
+        "argumentos": arguments,
+        "perguntas_respostas": [item for item in merge_list("perguntas_respostas") if isinstance(item, dict)],
+        "alegacoes": allegations,
+        "contradicoes_internas": [item for item in merge_list("contradicoes_internas") if isinstance(item, dict)],
         "perguntas_comitiva": [
             {
                 "pergunta": str(item.get("pergunta") or "")[:1000],
@@ -310,11 +310,11 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
                 "relacionada_a": str(item.get("relacionada_a") or "")[:700],
                 "segmentos_indices": valid_indices(item.get("segmentos_indices")),
             }
-            for item in merge_list("perguntas_comitiva", 40)
+            for item in merge_list("perguntas_comitiva")
             if isinstance(item, dict) and str(item.get("pergunta") or "").strip()
-        ][:12],
-        "pontos_editoriais": [str(x)[:500] for x in merge_list("pontos_editoriais", 60)],
-        "limitacoes": [str(x)[:500] for x in merge_list("limitacoes", 60)],
+        ],
+        "pontos_editoriais": [str(x)[:500] for x in merge_list("pontos_editoriais")],
+        "limitacoes": [str(x)[:500] for x in merge_list("limitacoes")],
         "model": model,
         "analysis_version": 4,
         "analysis_chunks": len(chunks),
@@ -344,25 +344,25 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
         }
         raw_claims = section.get("claims") or []
         claims = [{
-            "afirmacao": str(item.get("normalized_claim") or "")[:900],
-            "citacao_original": str(item.get("exact_quote") or "")[:450],
+            "afirmacao": str(item.get("normalized_claim") or ""),
+            "citacao_original": str(item.get("exact_quote") or ""),
             "estado": item.get("status", "Não verificada"),
             "confianca": item.get("confidence", ""),
             "situacao_pesquisa": item.get("research_status", "Pendente"),
-            "justificativa": str(item.get("rationale") or "")[:650],
-            "consulta": str(item.get("research_query") or "")[:350],
+            "justificativa": str(item.get("rationale") or ""),
+            "consulta": str(item.get("research_query") or ""),
             "origem": str(item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"))[:180],
             "claim_id": item.get("id"),
         } for item in raw_claims]
-        claim_by_id = {item.get("id"): str(item.get("normalized_claim") or "")[:900] for item in raw_claims}
+        claim_by_id = {item.get("id"): str(item.get("normalized_claim") or "") for item in raw_claims}
         evidence = [{
             "afirmacao": claim_by_id.get(item.get("claim_id"), ""),
-            "titulo": str(item.get("title") or "")[:220],
-            "instituicao": str(item.get("institution") or "")[:180],
-            "url": str(item.get("url") or "")[:700],
-            "trecho": str(item.get("excerpt") or "")[:650],
+            "titulo": str(item.get("title") or ""),
+            "instituicao": str(item.get("institution") or ""),
+            "url": str(item.get("url") or ""),
+            "trecho": str(item.get("excerpt") or ""),
             "relacao": item.get("relation", "Contexto"),
-            "observacao": str(item.get("notes") or "")[:350],
+            "observacao": str(item.get("notes") or ""),
         } for item in (section.get("evidence") or [])]
         combined_report["sections"].append({
             "section": section_title,
