@@ -438,31 +438,64 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
         transcript_items.append({
             "arquivo": item.get("filename"),
             "resumo_editorial": str(analysis.get("resumo") or "")[:2500],
-            "temas": (analysis.get("temas") or [])[:20],
-            "argumentos": (analysis.get("argumentos") or [])[:25],
-            "perguntas_respostas": (analysis.get("perguntas_respostas") or [])[:20],
-            "afirmacoes_extraidas": (analysis.get("alegacoes") or [])[:40],
-            "contradicoes": (analysis.get("contradicoes_internas") or [])[:15],
+            "temas": (analysis.get("temas") or [])[:8],
+            "argumentos": [
+                {
+                    "argumento": str(argument.get("argumento") or "")[:650],
+                    "classificacao": argument.get("classificacao", "Não classificado"),
+                    "justificativa": str(argument.get("justificativa_classificacao") or "")[:300],
+                    "segmentos": argument.get("segmento_indices", [])[:8],
+                }
+                for argument in (analysis.get("argumentos") or [])[:10]
+                if isinstance(argument, dict)
+            ],
+            "perguntas_respostas": (analysis.get("perguntas_respostas") or [])[:8],
+            "contradicoes": (analysis.get("contradicoes_internas") or [])[:8],
         })
     note_items = [{
         "categoria": item.get("category"),
         "texto_original": str(item.get("content", ""))[:2500],
         "analise_ia": item.get("ai_analysis", {}),
-    } for item in notes]
+    } for item in notes[:30]]
+    report_claims = [
+        {
+            "afirmacao": str(item.get("normalized_claim") or "")[:700],
+            "citacao": str(item.get("exact_quote") or "")[:350],
+            "estado": item.get("status", "Não verificada"),
+            "confianca": item.get("confidence", ""),
+            "situacao_pesquisa": item.get("research_status", "Pendente"),
+            "justificativa": str(item.get("rationale") or "")[:450],
+            "origem": str(item.get("speaker") or "")[:120],
+        }
+        for item in report.get("afirmacoes_investigadas", [])[:60]
+        if isinstance(item, dict)
+    ]
+    report_evidence = [
+        {
+            "titulo": str(item.get("title") or "")[:180],
+            "instituicao": str(item.get("institution") or "")[:120],
+            "url": str(item.get("url") or "")[:500],
+            "trecho_literal": str(item.get("excerpt") or "")[:450],
+            "relacao": item.get("relation", "Contexto"),
+            "observacao": str(item.get("notes") or "")[:180],
+        }
+        for item in report.get("fontes_evidencia", [])[:80]
+        if isinstance(item, dict)
+    ]
     report_payload = {
         "informacoes_editoriais": {
             key: value for key, value in report.items()
-            if key not in {"consolidated_text", "consolidated_updated_at"}
+            if key not in {"consolidated_text", "consolidated_updated_at", "afirmacoes_investigadas", "fontes_evidencia"}
         },
-        "afirmacoes_investigadas": report.get("afirmacoes_investigadas", [])[:100],
-        "fontes_evidencia": report.get("fontes_evidencia", [])[:120],
+        "afirmacoes_investigadas": report_claims,
+        "fontes_evidencia": report_evidence,
     }
     client = Groq(api_key=api_key, timeout=120.0, max_retries=0)
     response = _groq_chat_with_retry(
         client,
         model=model,
         temperature=0.2,
-        max_tokens=2600,
+        max_tokens=2200,
         messages=[
             {
                 "role": "system",
