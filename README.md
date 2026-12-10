@@ -121,3 +121,15 @@ A transcrição continua sendo por arquivo: a gravação é encerrada, o arquivo
 ### Edição e exclusão de anotações — versão 0.6.0
 
 Cada anotação pode ser editada ou excluída na própria aba Anotações e observações. Ao editar, a análise anterior é removida e pode ser refeita; ao editar ou excluir, o texto consolidado salvo é invalidado para evitar que continue exibindo uma versão desatualizada. Transcrições e demais anotações permanecem preservadas.
+
+
+## Versão 0.12.0
+
+- A investigação automática consulta mecanismos alternativos de busca quando o mecanismo principal falha.
+- Falhas de pesquisa ou de avaliação permanecem como **Não verificada** e podem ser tentadas novamente.
+- A análise de afirmações é executada em paralelo com limite de três tarefas simultâneas.
+- O relatório geral integra as afirmações, seus estados editoriais e as fontes vinculadas de todas as seções.
+- Os estados de verificação aparecem em etiquetas com fundo colorido nas afirmações, na biblioteca de evidências e no relatório geral.
+- Avisos técnicos de simulação e teste não devem ser extraídos como afirmações jornalísticas.
+
+As classificações são resultados preliminares de apoio editorial. A ausência de resultados não prova falsidade, e toda conclusão deve ser conferida nas fontes originais.
