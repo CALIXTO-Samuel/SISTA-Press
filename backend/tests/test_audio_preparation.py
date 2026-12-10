@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from app.groq_service import _audio_max_upload_bytes, _merge_boundary_text
+from app.groq_service import _audio_max_upload_bytes, _merge_boundary_text, _strip_overlap_prefix
 
 
 class AudioPreparationTests(unittest.TestCase):
@@ -30,6 +30,12 @@ class AudioPreparationTests(unittest.TestCase):
         self.assertEqual(
             merged,
             "A comissão apresentou os dados mais recentes do relatório durante a sessão pública de hoje",
+        )
+
+    def test_overlapping_segment_prefix_is_removed(self):
+        self.assertEqual(
+            _strip_overlap_prefix("A informação foi publicada no relatório", "no relatório em março"),
+            "em março",
         )
 
     def test_non_overlapping_text_is_preserved(self):
