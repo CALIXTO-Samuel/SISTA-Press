@@ -310,8 +310,11 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
 
     if not sections:
         raise RuntimeError("Não há seções cadastradas para integrar.")
-    if not transcriptions and not notes and not any(item.get("informacoes_editoriais") for item in combined_report["sections"]):
-        raise RuntimeError("As seções ainda não possuem transcrições, anotações ou informações editoriais.")
+    has_report_data = any(item.get("informacoes_editoriais") for item in combined_report["sections"])
+    has_investigation_data = any(item.get("afirmacoes_investigadas") or item.get("fontes_evidencia")
+                                 for item in combined_report["sections"])
+    if not transcriptions and not notes and not has_report_data and not has_investigation_data:
+        raise RuntimeError("As seções ainda não possuem materiais para integrar.")
 
     # Limites explícitos evitam falhas por excesso de contexto sem excluir a origem das seções.
     transcriptions = transcriptions[:30]
