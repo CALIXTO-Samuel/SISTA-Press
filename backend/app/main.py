@@ -22,7 +22,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.17.0",
+    version="0.18.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
