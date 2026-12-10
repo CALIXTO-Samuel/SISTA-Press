@@ -316,6 +316,57 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertIn("Primeira seção", transcripts_arg[0]["filename"])
         self.assertIn("Primeira seção", notes_arg[0]["content"])
 
+    def test_old_transcription_analysis_is_refreshed_and_metadata_claims_are_replaced(self):
+        session = database.create_session("Sessão antiga", "SISTA IV")
+        session_id = session["id"]
+        transcript = database.save_transcription(session_id, "teste.mp3", {
+            "text": "Esta é uma simulação criada por inteligência artificial para testar um sistema. A UNESCO publicou uma orientação em 2023.",
+            "segments": [
+                {"start": 0, "end": 2, "text": "Esta é uma simulação criada por inteligência artificial para testar um sistema."},
+                {"start": 2, "end": 4, "text": "A UNESCO publicou uma orientação em 2023."},
+            ],
+        })
+        database.save_transcription_analysis(transcript["id"], {
+            "alegacoes": [{
+                "segmento_indice": 0,
+                "citacao_exata": "Esta é uma simulação criada por inteligência artificial para testar um sistema.",
+                "alegacao_normalizada": "Esta é uma simulação criada por inteligência artificial para testar um sistema.",
+                "verificavel": True,
+            }]
+        })
+        old_claim = database.create_claim(session_id, {
+            "transcription_id": transcript["id"],
+            "segment_index": 0,
+            "normalized_claim": "Esta é uma simulação criada por inteligência artificial para testar um sistema.",
+            "status": "Não verificada",
+        })
+        database.create_evidence(session_id, {
+            "claim_id": old_claim["id"],
+            "title": "Evidência antiga",
+            "url": "https://www.unesco.org/old",
+        })
+        updated_analysis = {
+            "analysis_version": 2,
+            "argumentos": [],
+            "alegacoes": [{
+                "segmento_indice": 1,
+                "citacao_exata": "A UNESCO publicou uma orientação em 2023.",
+                "alegacao_normalizada": "A UNESCO publicou uma orientação em 2023.",
+                "verificavel": True,
+                "motivo": "Afirmação factual.",
+            }],
+        }
+        with patch.object(research_service, "analyze_transcription", return_value=updated_analysis), \
+             patch.object(research_service, "_search_web", return_value=[]):
+            result = research_service.investigate_session(session_id)
+
+        claims = database.list_claims(session_id)
+        evidence = database.list_evidence(session_id)
+        self.assertEqual(result["analyzed_transcriptions"], 1)
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(claims[0]["normalized_claim"], "A UNESCO publicou uma orientação em 2023.")
+        self.assertEqual(len(evidence), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
