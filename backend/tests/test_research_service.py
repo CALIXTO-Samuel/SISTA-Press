@@ -493,7 +493,8 @@ class ResearchServiceTests(unittest.TestCase):
             }},
         }
         notes = [{"category": "observacao", "content": f"Anotação {index}"} for index in range(35)]
-        with patch.object(groq_service, "Groq", return_value=fake_client):
+        with patch.dict(os.environ, {"SISTA_GROQ_TPM_LIMIT": "100000", "SISTA_GROQ_TPM_SAFETY_FACTOR": "0.9"}), \
+             patch.object(groq_service, "Groq", return_value=fake_client):
             output = groq_service.create_consolidated_text(
                 {"afirmacoes_investigadas": claims, "fontes_evidencia": evidence},
                 [transcription], notes
@@ -564,7 +565,8 @@ class ResearchServiceTests(unittest.TestCase):
             {"start": index * 10, "end": (index + 1) * 10, "text": f"Segmento {index}. " + ("conteúdo " * 700)}
             for index in range(3)
         ]
-        with patch.object(groq_service, "Groq", return_value=fake_client):
+        with patch.dict(os.environ, {"SISTA_GROQ_TPM_LIMIT": "100000", "SISTA_GROQ_TPM_SAFETY_FACTOR": "0.9"}), \
+             patch.object(groq_service, "Groq", return_value=fake_client):
             result = groq_service.analyze_transcription(" ".join(item["text"] for item in segments), segments)
 
         self.assertEqual(calls["count"], 3)
