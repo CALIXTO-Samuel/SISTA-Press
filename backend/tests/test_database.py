@@ -72,12 +72,12 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(database.update_report(session_id, first))
         self.assertTrue(database.update_report(session_id, second))
         revisions = database.list_editorial_revisions(session_id)
-        self.assertEqual(len(revisions), 1)
+        self.assertEqual(len(revisions), 2)
         self.assertEqual(revisions[0]["kind"], "report")
         restored = database.restore_editorial_revision(session_id, revisions[0]["id"])
         self.assertTrue(restored["restored"])
         self.assertEqual(database.get_session(session_id)["report"]["topic"], "Tema inicial")
-        self.assertGreaterEqual(len(database.list_editorial_revisions(session_id)), 2)
+        self.assertGreaterEqual(len(database.list_editorial_revisions(session_id)), 3)
 
     def test_consolidated_text_revision_can_be_restored(self):
         session = database.create_session("Sessão com rascunhos", "SISTA IV")
