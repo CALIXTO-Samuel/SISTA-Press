@@ -129,6 +129,16 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_evidence_session ON evidence(session_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_evidence_claim ON evidence(claim_id);
+        CREATE TABLE IF NOT EXISTS editorial_revisions (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK(kind IN ('report','consolidated')),
+            content_json TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_editorial_revisions_session
+            ON editorial_revisions(session_id, created_at);
         """)
         # Lightweight migrations for databases created by earlier SISTA Press versions.
         claim_columns = {row["name"] for row in db.execute("PRAGMA table_info(claims)").fetchall()}
@@ -221,10 +231,30 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     return result
 
 
+def _save_revision(db: sqlite3.Connection, session_id: str, kind: str, content: Any, label: str) -> None:
+    encoded = json.dumps(content, ensure_ascii=False, sort_keys=True)
+    previous = db.execute(
+        "SELECT content_json FROM editorial_revisions WHERE session_id=? AND kind=? ORDER BY created_at DESC LIMIT 1",
+        (session_id, kind),
+    ).fetchone()
+    if previous and previous["content_json"] == encoded:
+        return
+    db.execute(
+        "INSERT INTO editorial_revisions(id,session_id,kind,content_json,label,created_at) VALUES(?,?,?,?,?,?)",
+        (str(uuid4()), session_id, kind, encoded, label[:160], now()),
+    )
+
+
 def update_report(session_id: str, report: dict[str, Any]) -> bool:
     title = str(report.get("title") or "Cobertura sem título").strip()
     event = str(report.get("event") or "").strip()
     with connect() as db:
+        current = db.execute("SELECT report_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if current is None:
+            return False
+        old_report = json.loads(current["report_json"] or "{}")
+        if old_report and old_report != report:
+            _save_revision(db, session_id, "report", old_report, "Versão anterior das informações do relatório")
         cursor = db.execute(
             "UPDATE sessions SET title=?, event=?, report_json=?, updated_at=? WHERE id=?",
             (title, event, json.dumps(report, ensure_ascii=False), now(), session_id),
@@ -498,6 +528,9 @@ def save_consolidated_text(session_id: str, content: str) -> bool:
         if row is None:
             return False
         report = json.loads(row["report_json"] or "{}")
+        previous = report.get("consolidated_text")
+        if previous and previous != content:
+            _save_revision(db, session_id, "consolidated", previous, "Versão anterior do texto consolidado")
         report["consolidated_text"] = content
         report["consolidated_updated_at"] = now()
         db.execute(
@@ -505,6 +538,52 @@ def save_consolidated_text(session_id: str, content: str) -> bool:
             (json.dumps(report, ensure_ascii=False), now(), session_id),
         )
     return True
+
+
+def list_editorial_revisions(session_id: str, limit: int = 50) -> list[dict[str, Any]] | None:
+    with connect() as db:
+        exists = db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not exists:
+            return None
+        rows = db.execute(
+            "SELECT id,kind,label,created_at FROM editorial_revisions WHERE session_id=? ORDER BY created_at DESC LIMIT ?",
+            (session_id, max(1, min(limit, 100))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def restore_editorial_revision(session_id: str, revision_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        target = db.execute(
+            "SELECT * FROM editorial_revisions WHERE id=? AND session_id=?",
+            (revision_id, session_id),
+        ).fetchone()
+        current = db.execute(
+            "SELECT report_json FROM sessions WHERE id=?", (session_id,)
+        ).fetchone()
+        if target is None or current is None:
+            return None
+        report = json.loads(current["report_json"] or "{}")
+        if target["kind"] == "report":
+            old = json.loads(target["content_json"])
+            _save_revision(db, session_id, "report", report, "Versão salva antes de restaurar")
+            db.execute(
+                "UPDATE sessions SET title=?,event=?,report_json=?,updated_at=? WHERE id=?",
+                (str(old.get("title") or "Cobertura sem título"),
+                 str(old.get("event") or ""), json.dumps(old, ensure_ascii=False), now(), session_id),
+            )
+        else:
+            old_text = report.get("consolidated_text", "")
+            if old_text:
+                _save_revision(db, session_id, "consolidated", old_text, "Texto salvo antes de restaurar")
+            restored = json.loads(target["content_json"])
+            report["consolidated_text"] = str(restored or "")
+            report["consolidated_updated_at"] = now()
+            db.execute(
+                "UPDATE sessions SET report_json=?,updated_at=? WHERE id=?",
+                (json.dumps(report, ensure_ascii=False), now(), session_id),
+            )
+    return {"restored": True, "kind": target["kind"]}
 
 
 def delete_session_ai_analyses(session_id: str) -> bool:
