@@ -423,9 +423,21 @@ def _search_web(query: str) -> list[dict[str, str]]:
 
 def _assess_claim(claim: dict[str, Any], sources: list[dict[str, str]]) -> dict[str, Any]:
     client, model = _groq_client()
-    response = client.chat.completions.create(
+    compact_sources = [
+        {
+            "titulo": item.get("title"),
+            "url": item.get("url"),
+            "dominio": item.get("domain"),
+            "conteudo_da_pagina": str(item.get("page_text") or "")[:1800],
+            "pagina_consultada": bool(item.get("page_fetched")),
+        }
+        for item in sources[:4]
+    ]
+    response = _groq_completion_with_rate_limit_retry(
+        client,
         model=model,
         temperature=0.1,
+        max_tokens=1200,
         response_format={"type": "json_object"},
         messages=[
             {
