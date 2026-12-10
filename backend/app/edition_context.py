@@ -60,7 +60,7 @@ def add_edition_context(messages: list[dict[str, object]]) -> list[dict[str, obj
     for message in copied:
         if message.get("role") == "system":
             original = str(message.get("content") or "")
-            message["content"] = context + "\\n\\n" + original
+            message["content"] = context + "\n\n" + original
             break
     else:
         copied.insert(0, {"role": "system", "content": context})
