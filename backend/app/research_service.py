@@ -147,7 +147,7 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
     allegations = payload.get("alegacoes") or []
     existing = database.list_claims(session_id) or []
     known = {
-        (item.get("transcription_id") or "", " ".join(str(item.get("normalized_claim") or "").casefold().split()))
+        (item.get("transcription_id") or "", " ".join(str(item.get("normalized_claim") or "").casefold().strip(" \\t\\r\\n.,;:!?").split()))
         for item in existing
         if item.get("transcription_id") == transcript["id"]
     }
@@ -169,7 +169,7 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
             continue
         if quote and not any(quote in str(seg.get("text") or "") for seg in transcript.get("segments", [])):
             quote = ""
-        key = (transcript["id"], " ".join(normalized.casefold().split()))
+        key = (transcript["id"], " ".join(normalized.casefold().strip(" \\t\\r\\n.,;:!?").split()))
         if key in known:
             continue
         verifiable = item.get("verificavel") is not False
