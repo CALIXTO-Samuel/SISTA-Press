@@ -172,6 +172,7 @@ def transcribe_audio(filename: str, audio_bytes: bytes) -> dict[str, Any]:
     """Transcreve preservando o arquivo original e preparando cópias temporárias compatíveis com a Groq."""
     import shutil
     import tempfile
+    import subprocess
     from pathlib import Path
 
     api_key = os.getenv("GROQ_API_KEY")
@@ -205,7 +206,7 @@ def transcribe_audio(filename: str, audio_bytes: bytes) -> dict[str, Any]:
                         prepared = candidate
                         converted = True
                 duration = _probe_audio_duration(ffprobe, str(prepared))
-            except (RuntimeError, OSError, TimeoutError):
+            except (RuntimeError, OSError, TimeoutError, subprocess.TimeoutExpired):
                 if source.stat().st_size > max_bytes:
                     raise RuntimeError(
                         "O áudio excede o limite seguro da Groq e não pôde ser convertido. "
