@@ -18,6 +18,7 @@ from ddgs import DDGS
 from groq import Groq
 
 from .groq_runtime import groq_chat_completion
+from .edition_context import add_edition_context
 
 from . import database
 from .groq_service import analyze_note, analyze_transcription, create_consolidated_text
@@ -244,6 +245,8 @@ def _is_public_http_url(url: str) -> bool:
 
 def _groq_completion_with_rate_limit_retry(client: Groq, **kwargs: Any) -> Any:
     """Compatibilidade: avaliações e análises compartilham a mesma fila global."""
+    if isinstance(kwargs.get("messages"), list):
+        kwargs["messages"] = add_edition_context(kwargs["messages"])
     return groq_chat_completion(client, **kwargs)
 
 
