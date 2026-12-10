@@ -343,6 +343,8 @@ function App() {
     }
   }
 
+  useEffect(()=>()=>{stopMicrophoneMeter(true);},[]);
+
   async function deleteAudio(audioId: string, filename: string) {
     if (!currentSession) return;
     const confirmed = window.confirm(
@@ -491,6 +493,12 @@ function App() {
             <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação e associe o resultado à sessão selecionada.</p></div><button className="secondary-button" onClick={()=>setTab("transcript")}>Não tenho o áudio — inserir texto</button></div>
             <div className="notice"><ShieldCheck size={19}/><div><strong>Privacidade e envio</strong><p>O arquivo é enviado ao backend local e encaminhado à API Groq. Use somente gravações autorizadas. A transcrição será salva no banco local da sessão.</p></div></div>
             <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Gravar pelo microfone</h3><p>Gravação no navegador; ao parar, o arquivo será baixado no computador.</p></div></div>
+              <div className="microphone-setup">
+                <label className="field"><span>Microfone selecionado</span><select value={selectedMicrophone} disabled={recording} onChange={e=>setSelectedMicrophone(e.target.value)}><option value="">Microfone padrão do sistema</option>{microphones.map((device,index)=><option value={device.deviceId} key={device.deviceId||index}>{device.label}</option>)}</select></label>
+                <div className="button-row"><button className="text-link-button" disabled={recording} onClick={refreshMicrophones}>Atualizar microfones</button><button className="text-link-button" disabled={recording} onClick={toggleMicrophoneTest}>{micTestActive?"Encerrar teste":"Testar nível de áudio"}</button></div>
+                <div className="microphone-meter" role="progressbar" aria-label="Nível de entrada do microfone" aria-valuemin={0} aria-valuemax={100} aria-valuenow={microphoneLevel}><div style={{width:microphoneLevel+"%"}}/></div>
+                <small>{micTestActive?"Teste ativo; nenhum áudio está sendo gravado.":"Teste o nível antes de iniciar a gravação."}</small>
+              </div>
               <div className="recording-consent"><label><input type="checkbox" checked={recordingConsent} onChange={e=>setRecordingConsent(e.target.checked)} disabled={recording}/> Confirmo que a gravação foi autorizada e que as pessoas envolvidas foram informadas.</label></div>
               <div className="recording-controls"><span className={recording?"recording-indicator active":"recording-indicator"}>{recording?"Gravando agora":"Microfone parado"}</span>{!recording?<button className="secondary-button" disabled={!recordingConsent||!currentSession} onClick={startRecording}><Mic size={15}/> Iniciar gravação</button>:<button className="danger-button" onClick={stopRecording}>Parar e salvar gravação</button>}</div>
               {recordingReady&&<p className="helper-success">Arquivo baixado e selecionado abaixo para transcrição.</p>}{recordingError&&<p className="error-message">{recordingError}</p>}
