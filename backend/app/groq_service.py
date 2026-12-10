@@ -408,112 +408,191 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
     return create_consolidated_text(combined_report, transcriptions, notes)
 
 def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[str, Any]], notes: list[dict[str, Any]]) -> str:
-    """Gera um rascunho editorial a partir das análises, afirmações, evidências e anotações."""
+    """Gera o rascunho em blocos hierárquicos, sem descartar registros por limites arbitrários."""
     import json
 
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
     model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
+    client = Groq(api_key=api_key, timeout=180.0, max_retries=0)
 
-    transcript_items = []
-    for item in transcriptions:
-        analysis = (item.get("analysis") or {}).get("analysis") or {}
-        transcript_items.append({
-            "arquivo": item.get("filename"),
-            "resumo_editorial": str(analysis.get("resumo") or "")[:2500],
-            "temas": (analysis.get("temas") or [])[:8],
-            "argumentos": [
-                {
-                    "argumento": str(argument.get("argumento") or "")[:650],
-                    "classificacao": argument.get("classificacao", "Não classificado"),
-                    "justificativa": str(argument.get("justificativa_classificacao") or "")[:300],
-                    "segmentos": argument.get("segmento_indices", [])[:8],
-                }
-                for argument in (analysis.get("argumentos") or [])[:10]
-                if isinstance(argument, dict)
-            ],
-            "perguntas_respostas": (analysis.get("perguntas_respostas") or [])[:8],
-            "contradicoes": (analysis.get("contradicoes_internas") or [])[:8],
-        })
-    note_items = [{
-        "categoria": item.get("category"),
-        "texto_original": str(item.get("content", ""))[:2500],
-        "analise_ia": item.get("ai_analysis", {}),
-    } for item in notes[:30]]
-    report_claims = [
-        {
-            "afirmacao": str(item.get("normalized_claim") or "")[:700],
-            "citacao": str(item.get("exact_quote") or "")[:350],
-            "estado": item.get("status", "Não verificada"),
-            "confianca": item.get("confidence", ""),
-            "situacao_pesquisa": item.get("research_status", "Pendente"),
-            "justificativa": str(item.get("rationale") or "")[:450],
-            "origem": str(item.get("speaker") or "")[:120],
-        }
-        for item in report.get("afirmacoes_investigadas", [])[:60]
-        if isinstance(item, dict)
-    ]
-    report_evidence = [
-        {
-            "titulo": str(item.get("title") or "")[:180],
-            "instituicao": str(item.get("institution") or "")[:120],
-            "url": str(item.get("url") or "")[:500],
-            "trecho_literal": str(item.get("excerpt") or "")[:450],
-            "relacao": item.get("relation", "Contexto"),
-            "observacao": str(item.get("notes") or "")[:180],
-        }
-        for item in report.get("fontes_evidencia", [])[:80]
-        if isinstance(item, dict)
-    ]
-    report_payload = {
-        "informacoes_editoriais": {
-            key: value for key, value in report.items()
-            if key not in {"consolidated_text", "consolidated_updated_at", "afirmacoes_investigadas", "fontes_evidencia"}
-        },
-        "afirmacoes_investigadas": report_claims,
-        "fontes_evidencia": report_evidence,
+    units: list[dict[str, Any]] = []
+    report_info = {
+        key: value for key, value in report.items()
+        if key not in {"consolidated_text", "consolidated_updated_at", "afirmacoes_investigadas", "fontes_evidencia"}
     }
-    client = Groq(api_key=api_key, timeout=120.0, max_retries=0)
-    response = _groq_chat_with_retry(
-        client,
-        model=model,
-        temperature=0.2,
-        max_tokens=2200,
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "Você é editor de uma equipe de imprensa. Produza um rascunho jornalístico completo, claro e coeso "
-                    "em português brasileiro, pronto para revisão humana. Considere todos os arquivos e registros recebidos; "
-                    "não ignore áudios posteriores. Use somente os dados fornecidos. "
-                    "Não invente nomes, cargos, datas, falas, fatos, contexto, fontes ou reações. "
-                    "Não transforme percepções e observações em fatos confirmados. "
-                    "Preserve citações entre aspas somente quando forem trechos literais fornecidos. "
-                    "Organize em título, contexto, desenvolvimento, argumentos favoráveis e contrários, "
-                    "checagem das afirmações, evidências e questões pendentes. "
-                    "Diferencie argumento, opinião e premissa factual. Não trate classificação lógica como veredito factual. "
-                    "Para cada afirmação investigada, preserve exatamente o estado informado e use um marcador "
-                    "no formato [[STATUS:Confirmada]], [[STATUS:Contradita]], [[STATUS:Divergente]], "
-                    "[[STATUS:Não verificada]] ou [[STATUS:Opinião]]. Nunca altere o estado por conta própria. "
-                    "Associe as conclusões às fontes fornecidas, com instituição, título, URL e trecho literal disponível. "
-                    "Não apresente snippets como citações. Se a pesquisa falhou, não concluiu ou não encontrou fontes, "
-                    "declare isso sem concluir que a afirmação é falsa. Não invente referências. "
-                    "Não use tabelas; escreva em prosa natural, com parágrafos e subtítulos. "
-                    "Se faltarem dados, marque claramente o que precisa ser preenchido. Retorne apenas o texto final."
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps({
-                    "informacoes_do_relatorio": report_payload,
-                    "analises_de_todos_os_audios": transcript_items,
-                    "anotacoes_e_observacoes": note_items,
-                }, ensure_ascii=False),
-            },
-        ],
+    if report_info:
+        units.append({"tipo": "contexto_da_cobertura", "dados": report_info})
+
+    for transcript_number, item in enumerate(transcriptions, start=1):
+        analysis = (item.get("analysis") or {}).get("analysis") or {}
+        filename = str(item.get("filename") or f"Áudio {transcript_number}")
+        units.append({
+            "tipo": "identificacao_e_resumo_da_transcricao",
+            "arquivo": filename,
+            "resumo": str(analysis.get("resumo") or ""),
+            "temas": analysis.get("temas") or [],
+            "limitacoes": analysis.get("limitacoes") or [],
+        })
+        # A transcrição original também entra no relatório em partes literais.
+        raw_text = str(item.get("text") or "")
+        for offset in range(0, len(raw_text), 3500):
+            units.append({
+                "tipo": "trecho_da_transcricao_original",
+                "arquivo": filename,
+                "parte": offset // 3500 + 1,
+                "texto_literal": raw_text[offset:offset + 3500],
+            })
+        for argument_number, argument in enumerate(analysis.get("argumentos") or [], start=1):
+            if isinstance(argument, dict):
+                units.append({
+                    "tipo": "argumento",
+                    "arquivo": filename,
+                    "numero": argument_number,
+                    "argumento": argument.get("argumento", ""),
+                    "classificacao": argument.get("classificacao", "Não classificado"),
+                    "justificativa": argument.get("justificativa_classificacao") or argument.get("observacao", ""),
+                    "segmentos": argument.get("segmento_indices", []),
+                })
+        for question_number, pair in enumerate(analysis.get("perguntas_respostas") or [], start=1):
+            if isinstance(pair, dict):
+                units.append({"tipo": "pergunta_e_resposta", "arquivo": filename, "numero": question_number, "dados": pair})
+        for contradiction_number, contradiction in enumerate(analysis.get("contradicoes_internas") or [], start=1):
+            units.append({"tipo": "contradicao_interna", "arquivo": filename, "numero": contradiction_number, "dados": contradiction})
+
+    for note_number, item in enumerate(notes, start=1):
+        note_text = str(item.get("content") or "")
+        pieces = [note_text[offset:offset + 3500] for offset in range(0, len(note_text), 3500)] or [""]
+        for part_number, piece in enumerate(pieces, start=1):
+            units.append({
+                "tipo": "anotacao_de_campo",
+                "numero": note_number,
+                "parte": part_number,
+                "categoria": item.get("category"),
+                "texto_original": piece,
+                "analise_ia": item.get("ai_analysis") if part_number == 1 else None,
+            })
+
+    all_claims = [item for item in (report.get("afirmacoes_investigadas") or []) if isinstance(item, dict)]
+    all_evidence = [item for item in (report.get("fontes_evidencia") or []) if isinstance(item, dict)]
+    evidence_by_claim: dict[str, list[dict[str, Any]]] = {}
+    for evidence in all_evidence:
+        evidence_by_claim.setdefault(str(evidence.get("claim_id") or ""), []).append(evidence)
+
+    included_evidence_ids: set[str] = set()
+    for claim_number, claim in enumerate(all_claims, start=1):
+        claim_id = str(claim.get("id") or "")
+        related = evidence_by_claim.get(claim_id, [])
+        units.append({
+            "tipo": "afirmacao_investigada",
+            "numero": claim_number,
+            "afirmacao": claim.get("normalized_claim", ""),
+            "citacao_literal": claim.get("exact_quote", ""),
+            "estado": claim.get("status", "Não verificada"),
+            "situacao_da_pesquisa": claim.get("research_status", "Pendente"),
+            "confianca": claim.get("confidence", ""),
+            "justificativa": claim.get("rationale", ""),
+            "origem": claim.get("speaker", ""),
+            "fontes_relacionadas": [
+                {
+                    "titulo": evidence.get("title", ""),
+                    "instituicao": evidence.get("institution", ""),
+                    "url": evidence.get("url", ""),
+                    "trecho_literal": evidence.get("excerpt", ""),
+                    "relacao_da_fonte": evidence.get("relation", "Contexto"),
+                    "observacao": evidence.get("notes", ""),
+                }
+                for evidence in related
+            ],
+        })
+        included_evidence_ids.update(str(item.get("id") or "") for item in related)
+
+    for evidence_number, evidence in enumerate(all_evidence, start=1):
+        if str(evidence.get("id") or "") in included_evidence_ids:
+            continue
+        units.append({
+            "tipo": "fonte_de_evidencia_sem_vinculo",
+            "numero": evidence_number,
+            "titulo": evidence.get("title", ""),
+            "instituicao": evidence.get("institution", ""),
+            "url": evidence.get("url", ""),
+            "trecho_literal": evidence.get("excerpt", ""),
+            "relacao_da_fonte": evidence.get("relation", "Contexto"),
+            "observacao": evidence.get("notes", ""),
+        })
+
+    if not units:
+        raise RuntimeError("Não há conteúdo para gerar o texto consolidado.")
+
+    # Cada pacote fica deliberadamente pequeno. A fila global reserva tokens
+    # estimados antes de enviar e aguarda a janela TPM quando necessário.
+    max_package_chars = 6500
+    packages: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    current_size = 0
+    for unit in units:
+        unit_size = len(json.dumps(unit, ensure_ascii=False, default=str))
+        if unit_size > max_package_chars:
+            # Texto extenso já é dividido acima; esta proteção evita um item
+            # excepcionalmente grande bloquear todo o relatório.
+            encoded = json.dumps(unit, ensure_ascii=False, default=str)
+            for offset in range(0, len(encoded), max_package_chars - 500):
+                fragment = {"tipo": "registro_extenso_dividido", "parte": offset // (max_package_chars - 500) + 1,
+                            "conteudo_serializado": encoded[offset:offset + max_package_chars - 500]}
+                if current:
+                    packages.append(current)
+                    current = []
+                    current_size = 0
+                packages.append([fragment])
+            continue
+        if current and current_size + unit_size > max_package_chars:
+            packages.append(current)
+            current = []
+            current_size = 0
+        current.append(unit)
+        current_size += unit_size
+    if current:
+        packages.append(current)
+
+    system_prompt = (
+        "Você é editor de uma equipe de imprensa. Redija uma parte de um relatório jornalístico em português brasileiro, "
+        "com prosa natural, títulos e subtítulos, sem tabelas. Use exclusivamente os registros deste pacote. "
+        "Não invente nomes, cargos, datas, falas, fatos, fontes ou relações causais. "
+        "Preserve a atribuição das falas e as incertezas. Não transforme opiniões em fatos. "
+        "Mantenha exatamente o estado de cada afirmação: Confirmada, Contradita, Divergente, Não verificada ou Opinião. "
+        "A classificação de argumento (Válido, Inválido, Opinião, Fraco ou Forte) não é veredito factual. "
+        "Uma premissa falsa não torna automaticamente inválida a inferência. "
+        "Não apresente snippets como citações. Só use como citação os trechos explicitamente marcados como literais. "
+        "Quando a pesquisa estiver pendente ou tiver falhado, declare isso sem concluir que a afirmação é falsa. "
+        "Inclua URLs das fontes quando disponíveis. Não acrescente contexto externo. "
+        "Se o pacote trouxer trechos de transcrição, preserve o conteúdo relevante e identifique o arquivo de origem. "
+        "Retorne somente o texto editorial deste pacote."
     )
-    content = response.choices[0].message.content or ""
-    if not content.strip():
-        raise RuntimeError("A IA retornou um texto consolidado vazio.")
-    return content.strip()
+
+    sections: list[str] = []
+    for package_number, package in enumerate(packages, start=1):
+        response = _groq_chat_with_retry(
+            client,
+            model=model,
+            temperature=0.2,
+            max_tokens=1100,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps({
+                    "pacote": f"{package_number}/{len(packages)}",
+                    "registros": package,
+                }, ensure_ascii=False, default=str)},
+            ],
+        )
+        content = response.choices[0].message.content or ""
+        if not content.strip():
+            raise RuntimeError(f"A Groq retornou um pacote editorial vazio ({package_number}/{len(packages)}).")
+        sections.append(content.strip())
+
+    if len(sections) == 1:
+        return sections[0]
+    return "\n\n".join(
+        f"## Parte {index} — Material consolidado\n\n{section}"
+        for index, section in enumerate(sections, start=1)
+    )
