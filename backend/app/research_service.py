@@ -596,10 +596,10 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
         saved_analysis = transcript.get("analysis") or {}
         analysis_payload = saved_analysis.get("analysis") or {}
         analysis_version = analysis_payload.get("analysis_version", 0)
-        if not saved_analysis or analysis_version < 2:
+        if not saved_analysis or analysis_version < 3:
             # Atualiza uma única vez análises antigas para aplicar as regras atuais de extração.
             analysis = analyze_transcription(transcript.get("text", ""), transcript.get("segments", []))
-            analysis["analysis_version"] = 2
+            analysis["analysis_version"] = 3
             if saved_analysis:
                 database.delete_claims_for_transcription(session_id, transcript["id"])
             database.save_transcription_analysis(transcript["id"], analysis)
