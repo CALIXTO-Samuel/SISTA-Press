@@ -9,45 +9,235 @@ from .groq_runtime import GroqRequestTooLarge, groq_chat_completion
 from .edition_context import add_edition_context
 
 
-def transcribe_audio(
-    filename: str,
-    audio_bytes: bytes,
-) -> dict[str, Any]:
-    """Transcreve um arquivo enviado pelo usuário usando a API Groq.
+def _audio_max_upload_bytes() -> int:
+    """Limite conservador para o plano gratuito; pode ser ajustado conforme a conta."""
+    try:
+        return max(1_000_000, min(int(os.getenv("SISTA_GROQ_AUDIO_MAX_BYTES", "24000000")), 100_000_000))
+    except ValueError:
+        return 24_000_000
 
-    Esta primeira integração processa arquivos/segmentos enviados; não é,
-    por si só, uma conexão de áudio contínua em WebSocket.
-    """
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
 
-    client = Groq(api_key=api_key, timeout=300.0, max_retries=1)
-    model = os.getenv("GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo")
+def _merge_boundary_text(previous: str, following: str) -> str:
+    import re
+    left, right = previous.split(), following.split()
+    norm = lambda value: re.sub(r"[^\\wÀ-ÿ]", "", value.casefold())
+    max_overlap = min(60, len(left), len(right))
+    overlap = 0
+    for size in range(max_overlap, 1, -1):
+        if [norm(x) for x in left[-size:]] == [norm(x) for x in right[:size]]:
+            overlap = size
+            break
+    return " ".join(left + right[overlap:])
 
+
+def _transcribe_one(client: Groq, model: str, filename: str, audio_bytes: bytes) -> dict[str, Any]:
     result = client.audio.transcriptions.create(
         file=(filename, audio_bytes),
         model=model,
         language="pt",
+        temperature=0,
         response_format="verbose_json",
         timestamp_granularities=["segment"],
     )
-
     segments = []
     for item in getattr(result, "segments", []) or []:
+        start = getattr(item, "start", None)
+        end = getattr(item, "end", None)
         segments.append({
-            "start": getattr(item, "start", None),
-            "end": getattr(item, "end", None),
-            "text": getattr(item, "text", ""),
+            "start": float(start) if start is not None else None,
+            "end": float(end) if end is not None else None,
+            "text": str(getattr(item, "text", "") or "").strip(),
         })
-
     return {
-        "text": getattr(result, "text", ""),
-        "language": getattr(result, "language", "pt"),
+        "text": str(getattr(result, "text", "") or "").strip(),
+        "language": getattr(result, "language", "pt") or "pt",
         "duration": getattr(result, "duration", None),
-        "model": model,
         "segments": segments,
     }
+
+
+def _run_ffmpeg(command: list[str], timeout: int = 900) -> None:
+    import subprocess
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+    if result.returncode != 0:
+        detail = (result.stderr or "Falha no processamento do áudio.")[-1200:]
+        raise RuntimeError("Não foi possível preparar o áudio com FFmpeg: " + detail)
+
+
+def _probe_audio_duration(ffprobe: str, path: str) -> float:
+    import subprocess
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", path],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    try:
+        duration = float(result.stdout.strip())
+    except (TypeError, ValueError):
+        raise RuntimeError("Não foi possível determinar a duração do áudio para dividi-lo com segurança.")
+    if duration <= 0:
+        raise RuntimeError("A duração do áudio é inválida.")
+    return duration
+
+
+def _transcribe_chunked(
+    client: Groq, model: str, prepared_path: str, temp_dir: str,
+    duration: float, max_bytes: int, ffmpeg: str,
+) -> dict[str, Any]:
+    import os
+    from pathlib import Path
+
+    # Blocos longos reduzem o número de requisições; a sobreposição protege
+    # palavras cortadas exatamente na fronteira entre dois arquivos.
+    chunk_seconds = 480.0
+    overlap_seconds = 2.0
+    chunks: list[tuple[float, float, Path]] = []
+
+    def create_range(start: float, length: float, depth: int = 0) -> None:
+        if depth > 5:
+            raise RuntimeError("O áudio não pôde ser dividido em partes compatíveis com o limite da Groq.")
+        output = Path(temp_dir) / f"chunk-{len(chunks):04d}-{depth}.flac"
+        _run_ffmpeg([
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{start:.3f}", "-i", prepared_path, "-t", f"{length:.3f}",
+            "-map", "0:a:0", "-vn", "-ar", "16000", "-ac", "1",
+            "-c:a", "flac", str(output),
+        ])
+        size = output.stat().st_size if output.exists() else 0
+        if size <= 0:
+            raise RuntimeError("O FFmpeg gerou um trecho de áudio vazio.")
+        if size > max_bytes:
+            output.unlink(missing_ok=True)
+            if length <= 45:
+                raise RuntimeError("Um trecho do áudio continua maior que o limite de envio mesmo após a conversão.")
+            half = length / 2
+            create_range(start, half, depth + 1)
+            next_start = start + half - min(overlap_seconds, half / 10)
+            create_range(next_start, length - (next_start - start), depth + 1)
+            return
+        chunks.append((start, length, output))
+
+    start = 0.0
+    while start < duration:
+        length = min(chunk_seconds, duration - start)
+        create_range(start, length)
+        if start + length >= duration:
+            break
+        start += length - overlap_seconds
+
+    chunks.sort(key=lambda item: item[0])
+    merged_segments: list[dict[str, Any]] = []
+    merged_text = ""
+    for index, (offset, _length, path) in enumerate(chunks, start=1):
+        result = _transcribe_one(client, model, path.name, path.read_bytes())
+        merged_text = _merge_boundary_text(merged_text, result["text"])
+        for segment in result["segments"]:
+            item = dict(segment)
+            if item["start"] is not None:
+                item["start"] += offset
+            if item["end"] is not None:
+                item["end"] += offset
+            normalized = " ".join(item["text"].casefold().split())
+            duplicate = any(
+                normalized and normalized == " ".join(old["text"].casefold().split())
+                and item["start"] is not None and old["start"] is not None
+                and abs(item["start"] - old["start"]) <= 3.0
+                for old in merged_segments[-12:]
+            )
+            if not duplicate:
+                merged_segments.append(item)
+    merged_segments.sort(key=lambda item: (item["start"] is None, item["start"] or 0))
+    if merged_segments:
+        # Segment text is preferred as the time-aligned transcript; the chunk
+        # text remains a fallback when a provider response omits segments.
+        text = " ".join(item["text"] for item in merged_segments if item["text"]).strip()
+    else:
+        text = merged_text
+    return {
+        "text": text or merged_text,
+        "language": "pt",
+        "duration": duration,
+        "model": model,
+        "segments": merged_segments,
+        "processing": {
+            "converted_to_flac_mono_16khz": True,
+            "chunk_count": len(chunks),
+            "overlap_seconds": overlap_seconds,
+            "timestamps_rebased_to_original_audio": True,
+        },
+    }
+
+
+def transcribe_audio(filename: str, audio_bytes: bytes) -> dict[str, Any]:
+    """Transcreve preservando o arquivo original e preparando cópias temporárias compatíveis com a Groq."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
+    if not audio_bytes:
+        raise RuntimeError("O arquivo de áudio está vazio.")
+
+    max_bytes = _audio_max_upload_bytes()
+    client = Groq(api_key=api_key, timeout=300.0, max_retries=1)
+    model = os.getenv("GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo")
+
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    with tempfile.TemporaryDirectory(prefix="sista-audio-") as directory:
+        source = Path(directory) / (Path(filename).name or "audio.bin")
+        source.write_bytes(audio_bytes)
+        prepared = source
+        converted = False
+        duration: float | None = None
+
+        if ffmpeg and ffprobe:
+            candidate = Path(directory) / "normalized.flac"
+            try:
+                _run_ffmpeg([
+                    ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", str(source), "-map", "0:a:0", "-vn",
+                    "-ar", "16000", "-ac", "1", "-c:a", "flac", str(candidate),
+                ])
+                if candidate.exists() and candidate.stat().st_size > 0:
+                    if candidate.stat().st_size < source.stat().st_size or source.stat().st_size > max_bytes:
+                        prepared = candidate
+                        converted = True
+                duration = _probe_audio_duration(ffprobe, str(prepared))
+            except (RuntimeError, OSError, TimeoutError):
+                if source.stat().st_size > max_bytes:
+                    raise RuntimeError(
+                        "O áudio excede o limite seguro da Groq e não pôde ser convertido. "
+                        "Instale FFmpeg e FFprobe para habilitar a compressão e divisão automática."
+                    )
+                prepared = source
+                converted = False
+
+        if prepared.stat().st_size <= max_bytes:
+            result = _transcribe_one(client, model, prepared.name, prepared.read_bytes())
+            segments = result["segments"]
+            if not segments and result["text"]:
+                segments = [{"start": None, "end": None, "text": result["text"]}]
+            return {
+                **result,
+                "model": model,
+                "segments": segments,
+                "processing": {
+                    "converted_to_flac_mono_16khz": converted,
+                    "chunk_count": 1,
+                    "overlap_seconds": 0,
+                    "timestamps_rebased_to_original_audio": True,
+                },
+            }
+
+        if not ffmpeg or not ffprobe:
+            raise RuntimeError(
+                "O arquivo excede o limite seguro configurado para a Groq. "
+                "Instale FFmpeg e FFprobe para ativar a compressão e a divisão automática."
+            )
+        duration = duration or _probe_audio_duration(ffprobe, str(prepared))
+        return _transcribe_chunked(client, model, str(prepared), directory, duration, max_bytes, ffmpeg)
 
 
 
