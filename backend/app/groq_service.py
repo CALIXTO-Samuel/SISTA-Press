@@ -338,7 +338,7 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
         section_title = str(section.get("title") or "Seção sem título")
         report = section.get("report") or {}
         report_data = {
-            key: (value[:1800] if isinstance(value, str) else value)
+            key: value
             for key, value in report.items()
             if key not in {"consolidated_text", "consolidated_updated_at"}
         }
@@ -353,7 +353,7 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
             "consulta": str(item.get("research_query") or "")[:350],
             "origem": str(item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"))[:180],
             "claim_id": item.get("id"),
-        } for item in raw_claims[:30]]
+        } for item in raw_claims]
         claim_by_id = {item.get("id"): str(item.get("normalized_claim") or "")[:900] for item in raw_claims}
         evidence = [{
             "afirmacao": claim_by_id.get(item.get("claim_id"), ""),
@@ -363,7 +363,7 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
             "trecho": str(item.get("excerpt") or "")[:650],
             "relacao": item.get("relation", "Contexto"),
             "observacao": str(item.get("notes") or "")[:350],
-        } for item in (section.get("evidence") or [])[:45]]
+        } for item in (section.get("evidence") or [])]
         combined_report["sections"].append({
             "section": section_title,
             "event": section.get("event", ""),
@@ -390,20 +390,6 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
                                  for item in combined_report["sections"])
     if not transcriptions and not notes and not has_report_data and not has_investigation_data:
         raise RuntimeError("As seções ainda não possuem materiais para integrar.")
-
-    # Limites explícitos evitam falhas por excesso de contexto sem excluir a origem das seções.
-    transcriptions = transcriptions[:30]
-    transcript_budget = 36000
-    if transcriptions:
-        per_transcript = max(1000, transcript_budget // len(transcriptions))
-        for item in transcriptions:
-            item["text"] = str(item.get("text") or "")[:per_transcript]
-    notes = notes[:100]
-    note_budget = 10000
-    if notes:
-        per_note = max(250, note_budget // len(notes))
-        for item in notes:
-            item["content"] = str(item.get("content") or "")[:per_note]
 
     return create_consolidated_text(combined_report, transcriptions, notes)
 
