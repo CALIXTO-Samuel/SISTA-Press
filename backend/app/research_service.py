@@ -18,7 +18,7 @@ from ddgs import DDGS
 from groq import Groq
 
 from . import database
-from .groq_service import analyze_note, analyze_transcription
+from .groq_service import analyze_note, analyze_transcription, create_consolidated_text
 
 
 STATUSES = {"Confirmada", "Contradita", "Divergente", "Não verificada", "Opinião"}
@@ -726,6 +726,25 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
                 elif outcome == "opinion":
                     opinions += 1
 
+    consolidated_generated = False
+    consolidation_error = ""
+    refreshed_session = database.get_session(session_id)
+    if refreshed_session and (refreshed_session.get("transcriptions") or notes):
+        try:
+            report_payload = dict(refreshed_session.get("report") or {})
+            report_payload["afirmacoes_investigadas"] = database.list_claims(session_id) or []
+            report_payload["fontes_evidencia"] = database.list_evidence(session_id) or []
+            consolidated = create_consolidated_text(
+                report_payload,
+                refreshed_session.get("transcriptions") or [],
+                notes,
+            )
+            database.save_consolidated_text(session_id, consolidated)
+            consolidated_generated = True
+        except Exception as exc:
+            # A falha do rascunho não apaga a análise nem a apuração já concluídas.
+            consolidation_error = str(exc)[:350]
+
     return {
         "status": "completed",
         "analyzed_transcriptions": analyzed_transcripts,
@@ -735,4 +754,6 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
         "claims_without_results": empty,
         "opinions_skipped": opinions,
         "research_failures": failed,
+        "consolidated_text_generated": consolidated_generated,
+        "consolidation_error": consolidation_error,
     }
