@@ -82,7 +82,7 @@ def _json_response(response: Any) -> dict[str, Any]:
 def _canonical_domain(url: str) -> str:
     """Normaliza subdomínios técnicos como www2.camara.leg.br para comparar independência."""
     host = (urlparse(url).hostname or "").lower().rstrip(".")
-    return re.sub(r"^www[0-9]*\\.", "", host)
+    return re.sub(r"^www[0-9]*\.", "", host)
 
 
 def _extract_note_claims_from_text(content: str, category: str) -> list[dict[str, Any]]:
@@ -253,21 +253,44 @@ _GROQ_ASSESSMENT_LOCK = Lock()
 
 
 def _groq_completion_with_rate_limit_retry(client: Groq, **kwargs: Any) -> Any:
-    """Serializa avaliações e respeita o tempo de espera informado pela Groq em erros 429."""
-    for attempt in range(3):
+    """Serializa chamadas, recupera uma falha de formato JSON e respeita limites 429."""
+    request = dict(kwargs)
+    rate_attempt = 0
+    json_retry_used = False
+    while rate_attempt < 3:
         try:
             with _GROQ_ASSESSMENT_LOCK:
-                return client.chat.completions.create(**kwargs)
+                return client.chat.completions.create(**request)
         except Exception as exc:
             message = str(exc)
-            is_rate_limit = "429" in message or "rate limit" in message.lower() or "tokens per minute" in message.lower()
-            if not is_rate_limit or attempt == 2:
+            lower_message = message.lower()
+            invalid_json = "json_validate_failed" in lower_message or "failed to validate json" in lower_message
+            if invalid_json and not json_retry_used:
+                json_retry_used = True
+                messages = [dict(item) for item in request.get("messages", [])]
+                strict_instruction = (
+                    "RECUPERAÇÃO DE FORMATO: produza um único objeto JSON válido, sem Markdown, "
+                    "sem cercas de código, sem comentários e sem texto antes ou depois. "
+                    "Use somente as chaves e os tipos solicitados. Se não houver dados suficientes, "
+                    "não invente conteúdo nem transforme ausência de evidência em conclusão."
+                )
+                system_index = next((i for i, item in enumerate(messages) if item.get("role") == "system"), None)
+                if system_index is not None:
+                    messages[system_index]["content"] = str(messages[system_index].get("content") or "") + " " + strict_instruction
+                else:
+                    messages.insert(0, {"role": "system", "content": strict_instruction})
+                request["messages"] = messages
+                if isinstance(request.get("max_tokens"), int):
+                    request["max_tokens"] = max(400, min(request["max_tokens"], 900))
+                continue
+            is_rate_limit = "429" in message or "rate limit" in lower_message or "tokens per minute" in lower_message
+            if not is_rate_limit or rate_attempt == 2:
                 raise
             match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s", message, re.IGNORECASE)
-            wait_seconds = float(match.group(1)) if match else min(8 * (attempt + 1), 30)
+            wait_seconds = float(match.group(1)) if match else min(8 * (rate_attempt + 1), 30)
+            rate_attempt += 1
             time.sleep(min(wait_seconds + 1.0, 60.0))
-    raise RuntimeError("A Groq não concluiu a avaliação após as tentativas de espera.")
-
+    raise RuntimeError("A Groq não concluiu a avaliação após as tentativas de recuperação e espera.")
 
 _PAGE_CACHE: dict[str, tuple[float, str]] = {}
 _PAGE_CACHE_LOCK = Lock()
