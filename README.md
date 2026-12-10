@@ -1,6 +1,6 @@
 # SISTA Press
 
-**Versão atual: 0.18.0** · Processamento editorial e investigação automática em evolução.
+**Versão atual: 0.19.0** · Processamento editorial e investigação automática em evolução.
 
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
@@ -855,6 +855,15 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Ausência de timestamps inventados em transcrições manuais.
 - Integração do texto manual ao fluxo de análise e investigação.
 - Invalidação do texto consolidado quando uma nova transcrição é adicionada.
+
+### 0.19.0 — contexto editorial da SISTA IV 2027
+- Inclusão do tema oficial DEPENDÊNCIA, das datas de 21 a 23 de maio de 2027 e do local Centro Educacional São Tomás de Aquino.
+- Registro da referência conceitual de Amartya Sen e da questão orientadora sobre dependência e liberdade.
+- Inclusão de conceitos e eixos editoriais para apoiar a organização da cobertura.
+- Disponibilização do contexto oficial na configuração da API e no painel da cobertura.
+- Injeção do contexto editorial nas instruções de análise, investigação de afirmações e consolidação de textos.
+- Salvaguarda explícita para não forçar relações com o tema, não antecipar conclusões e preservar a independência editorial.
+- Preenchimento automático dos dados gerais do evento nos novos relatórios e nos campos ainda vazios de relatórios existentes.
 
 ### 0.18.0 — controle global de tokens e consolidação em lotes
 - Coordenador global compartilhado por análise de transcrição, análise de anotações, extração, checagem e consolidação.
