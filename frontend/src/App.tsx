@@ -323,8 +323,13 @@ function App() {
       body.append("file", audioFile);
       body.append("session_id", currentSession.id);
       const response = await fetch(`${API}/api/transcription/file`, { method: "POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Falha na transcrição.");
+      const started = await response.json();
+      if (!response.ok) throw new Error(started.detail || "Não foi possível iniciar a transcrição.");
+      const completed = await waitForBackgroundJob(started.job_id);
+      if (completed.status !== "completed" || !completed.result) {
+        throw new Error(completed.error || "A transcrição não foi concluída.");
+      }
+      const data = completed.result;
       setTranscription(data);
       setTranscriptionError("Transcrição salva. Análise e pesquisa iniciadas em segundo plano; você já pode adicionar outro áudio.");
       const investigationResponse = await fetch(`${API}/api/sessions/${currentSession.id}/investigate`, { method: "POST" });
