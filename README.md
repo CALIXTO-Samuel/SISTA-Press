@@ -1,41 +1,685 @@
 # SISTA Press
 
-Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
+**Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
-Aplicação web local para organizar sessões, gravações, transcrições, afirmações, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador. A transcrição e a análise via Groq exigem internet e enviam os dados selecionados ao serviço externo.
+O SISTA Press é uma aplicação web local concebida para apoiar uma cobertura jornalística do início ao fim: organização da sessão, registro de áudio, transcrição literal, análise editorial, identificação de argumentos, investigação automática de afirmações, biblioteca de evidências, anotações, consolidação do material e preparação de perguntas para a comitiva.
 
-## Estado atual — versão 0.16.0
+A proposta não é substituir o trabalho jornalístico nem decidir o que deve ser publicado. O sistema funciona como uma ferramenta de apoio à apuração: organiza grandes volumes de informação, aponta questões que merecem atenção, procura evidências e deixa rastros para que uma pessoa possa revisar as conclusões.
 
-**Implementado:**
+> **Princípio central:** automatizar o trabalho operacional e investigativo sempre que possível, sem automatizar a responsabilidade editorial.
+
+## Índice
+
+- [Visão do produto](#visão-do-produto)
+- [Objetivos](#objetivos)
+- [Fluxo completo de trabalho](#fluxo-completo-de-trabalho)
+- [Módulos da aplicação](#módulos-da-aplicação)
+- [Análise de argumentos](#análise-de-argumentos)
+- [Investigação automática de afirmações](#investigação-automática-de-afirmações)
+- [Fontes e biblioteca de evidências](#fontes-e-biblioteca-de-evidências)
+- [Inteligência artificial e Groq](#inteligência-artificial-e-groq)
+- [Áudio, gravação e transcrição](#áudio-gravação-e-transcrição)
+- [Relatórios, texto consolidado e perguntas](#relatórios-texto-consolidado-e-perguntas)
+- [Anotações e observações](#anotações-e-observações)
+- [Painel e experiência de uso](#painel-e-experiência-de-uso)
+- [Princípios editoriais e critérios de confiabilidade](#princípios-editoriais-e-critérios-de-confiabilidade)
+- [Privacidade e segurança](#privacidade-e-segurança)
+- [Estado atual e limitações](#estado-atual-e-limitações)
+- [Roadmap e ideias em evolução](#roadmap-e-ideias-em-evolução)
+- [Arquitetura técnica](#arquitetura-técnica)
+- [Desenvolvimento local](#desenvolvimento-local)
+- [Testes](#testes)
+- [Dados e cópias de segurança](#dados-e-cópias-de-segurança)
+- [Histórico de versões](#histórico-de-versões)
+
+---
+
+## Visão do produto
+
+O SISTA Press organiza a cobertura jornalística em uma sequência integrada. Cada gravação ou transcrição deve alimentar a análise correspondente; a análise deve identificar argumentos e afirmações; as afirmações factuais devem iniciar uma investigação sem depender de um comando manual; as fontes encontradas devem compor uma biblioteca de evidências; e os registros de todas as seções devem alimentar o relatório geral.
+
+A aplicação deve permitir acompanhar tanto o conteúdo quanto o andamento da apuração. O usuário precisa conseguir identificar o que já foi registrado, o que foi transcrito, o que foi analisado, quais afirmações estão sendo investigadas, quais evidências foram encontradas e quais pontos ainda precisam de revisão.
+
+O sistema deve ser útil durante a cobertura e também depois dela, quando o material for organizado, comparado e transformado em um texto jornalístico coerente.
+
+### O que o sistema pretende resolver
+
+- Evitar que informações importantes se percam entre gravações, transcrições e anotações.
+- Reduzir o trabalho manual de localizar afirmações verificáveis em falas extensas.
+- Investigar afirmações automaticamente, em segundo plano.
+- Separar fatos, opiniões, argumentos, relatos, inferências e dúvidas.
+- Mostrar de onde veio cada informação e quais evidências sustentam sua classificação.
+- Facilitar a identificação de contradições, lacunas e pontos que precisam de esclarecimento.
+- Reunir o conteúdo de várias seções em uma visão editorial única.
+- Preparar perguntas relevantes para a comitiva com base no que foi efetivamente discutido.
+
+## Objetivos
+
+1. Registrar sessões e organizar os materiais por seção.
+2. Preservar os áudios e as transcrições originais.
+3. Produzir análises estruturadas sem alterar a fala original.
+4. Identificar argumentos e classificar sua qualidade.
+5. Extrair proposições factuais e iniciar pesquisas automaticamente.
+6. Recuperar páginas originais e armazenar evidências verificáveis.
+7. Distinguir confirmação, contradição, divergência, ausência de verificação e opinião.
+8. Reunir informações em textos consolidados e relatórios gerais.
+9. Gerar perguntas para a comitiva somente depois que o conteúdo das seções estiver organizado.
+10. Manter a revisão humana como etapa indispensável antes de qualquer publicação.
+
+## Fluxo completo de trabalho
+
+O fluxo desejado é integrado e, sempre que possível, automático:
+
+1. **Organização:** criar ou selecionar uma sessão e preencher as informações básicas do evento.
+2. **Captação:** gravar pelo navegador ou importar um arquivo de áudio.
+3. **Transcrição:** enviar o áudio ao serviço de transcrição e preservar o texto literal, os segmentos e os timestamps disponíveis.
+4. **Análise:** após a transcrição estar disponível, analisar o conteúdo e identificar temas, argumentos, perguntas, respostas, afirmações e possíveis contradições.
+5. **Extração:** separar afirmações factuais verificáveis dos argumentos e de opiniões.
+6. **Investigação automática:** iniciar buscas para cada afirmação factual sem exigir que o usuário clique em um botão para começar.
+7. **Recuperação de evidências:** abrir as páginas encontradas, extrair trechos e relacioná-los à afirmação investigada.
+8. **Classificação:** avaliar o estado factual com base nas evidências e registrar limitações e confiança.
+9. **Atualização:** atualizar o painel, as afirmações, a biblioteca de evidências e o relatório conforme as tarefas terminarem.
+10. **Consolidação:** reunir as informações das seções, preservando contexto e atribuição.
+11. **Perguntas:** depois da organização das seções, produzir perguntas substantivas para a comitiva.
+12. **Revisão editorial:** revisar fontes, transcrição, argumentos, classificações e texto antes de utilizar ou publicar o material.
+
+A investigação deve acontecer em segundo plano. A interface não deve ficar bloqueada enquanto a pesquisa é executada. O usuário pode continuar trabalhando em outros módulos e acompanhar o progresso pelo painel.
+
+Um botão de atualização pode existir para repetir uma investigação ou recuperar uma tarefa que falhou, mas não deve ser a condição para que a pesquisa inicial aconteça.
+
+## Módulos da aplicação
+
+A navegação é organizada por etapas de trabalho. Os módulos são complementares e não devem ser removidos apenas para reduzir a quantidade de abas.
+
+### 1. Painel
+
+É a visão geral da cobertura. Deve mostrar o estado da sessão selecionada sem obrigar o usuário a abrir cada módulo.
+
+Indicadores previstos e/ou existentes:
+
+- Quantidade de áudios registrados.
+- Quantidade de transcrições disponíveis.
+- Análises concluídas e pendentes.
+- Afirmações identificadas e investigadas.
+- Evidências armazenadas.
+- Perguntas preparadas para a comitiva.
+- Estado das etapas de captação, transcrição, análise, investigação e consolidação.
+- Informações editoriais principais: evento, data, local, comissão ou tribunal, tema e situação editorial.
+- Estado da conexão com a API e da integração Groq.
+
+O painel deve priorizar informações úteis e uma hierarquia visual clara. Os atalhos devem complementar os indicadores, não substituir a visão geral.
+
+### 2. Sessões
+
+Permite criar, selecionar e reabrir sessões. Cada sessão reúne suas informações de relatório, áudios, transcrições, análises, afirmações, evidências, anotações e textos consolidados.
+
+Os registros de uma sessão não devem aparecer misturados aos de outra.
+
+### 3. Áudio
+
+Reúne gravações feitas pelo navegador e arquivos importados. Deve apresentar nome do arquivo, duração quando disponível, estado de processamento e vínculo com a sessão.
+
+O áudio original deve ser preservado. A exclusão de um registro deve deixar claro quais dados derivados serão removidos e quais materiais independentes permanecerão.
+
+### 4. Transcrição literal
+
+Exibe o texto reconhecido, organizado em segmentos e timestamps quando fornecidos pelo serviço. A transcrição é a referência primária para conferir o que foi dito.
+
+Correções humanas devem ser identificáveis. A IA não pode reescrever silenciosamente o texto literal nem transformar paráfrases em citações.
+
+Quando houver identificação de falantes, devem ser usados rótulos explícitos e sustentados pelo material. A IA não deve inventar nomes, cargos ou identidades.
+
+### 5. Análise da IA
+
+Apresenta uma camada separada da transcrição literal, com:
+
+- Resumo do conteúdo.
+- Temas centrais.
+- Argumentos apresentados.
+- Premissas e conclusões identificáveis.
+- Perguntas e respostas relevantes.
+- Afirmações factuais que merecem investigação.
+- Possíveis contradições internas.
+- Lacunas e pontos que exigem esclarecimento.
+- Referências aos trechos de origem, quando disponíveis.
+- Limitações da análise.
+
+A análise deve ser organizada e legível, com Markdown renderizado corretamente. O conteúdo original deve continuar acessível para comparação.
+
+### 6. Afirmações e argumentos
+
+Reúne os argumentos identificados na fala e as afirmações factuais extraídas deles. A classificação dos argumentos e a checagem factual são avaliações diferentes e devem permanecer distintas.
+
+Cada item deve permitir retornar ao trecho que lhe deu origem. Afirmações complexas devem ser divididas em proposições menores, sem perder o contexto original.
+
+### 7. Biblioteca de evidências
+
+Centraliza as fontes recuperadas, os trechos relevantes, as relações com afirmações, as evidências favoráveis e contrárias, as datas de consulta e os estados de revisão.
+
+A biblioteca não deve ser apenas uma lista de links: cada fonte precisa explicar qual afirmação ajuda a avaliar e de que maneira.
+
+### 8. Texto da seção
+
+Permite reunir o material de uma seção em um texto editorial coerente. O resultado deve considerar as informações do relatório, a transcrição, a análise e as anotações disponíveis.
+
+O texto deve ser escrito em prosa natural, com parágrafos e subtítulos quando necessários. Não deve transformar cada anotação em um item isolado nem depender de tabelas para narrar o conteúdo.
+
+### 9. Informações do relatório
+
+Organiza os dados contextuais da cobertura:
+
+- Título e identificação do evento.
+- Data, local e horários.
+- Tipo de sessão.
+- Comissão, tribunal ou comitiva.
+- Tema, pauta e objetivo.
+- Contexto histórico e institucional.
+- Participantes ou delegações, conforme os registros disponíveis.
+- Principais acontecimentos.
+- Perguntas, respostas e decisões.
+- Cronologia.
+- Observações e situação editorial.
+
+Os campos devem ser editáveis e ter salvamento automático. Informações não fornecidas devem permanecer vazias, sem preenchimento inventado pela IA.
+
+### 10. Anotações e observações
+
+Permite registrar relatos, observações, percepções pessoais, dúvidas e outros apontamentos. O texto original deve ser preservado.
+
+A IA pode ajudar a organizar e indicar relevância editorial, mas essa análise não confirma a veracidade do relato e não deve transformar uma percepção em fato.
+
+### 11. Relatório geral
+
+Reúne o conteúdo das seções em uma visão ampla da cobertura. Deve integrar contexto, cronologia, transcrições, análises, argumentos, afirmações investigadas, evidências, anotações e situação editorial.
+
+O relatório geral não deve apagar diferenças entre o que foi observado, o que foi declarado, o que foi inferido e o que foi confirmado por fontes.
+
+### 12. Perguntas para a comitiva
+
+É a etapa final da organização editorial. As perguntas devem ser elaboradas depois das seções e do material de apuração, considerando lacunas, contradições, decisões, justificativas e afirmações relevantes.
+
+As perguntas devem:
+- Tratar do tema substantivo do debate.
+- Ser claras, específicas e úteis para obter esclarecimentos.
+- Evitar perguntas genéricas que poderiam ser feitas sem ouvir a sessão.
+- Não se concentrar em participantes fictícios, simulação, origem de áudios, testes ou funcionamento do aplicativo.
+- Não pressupor como verdadeiro algo que ainda não foi verificado.
+- Não repetir perguntas já respondidas de forma suficiente.
+
+## Análise de argumentos
+
+O SISTA Press deve classificar os argumentos identificados nas falas usando cinco categorias editoriais solicitadas:
+
+| Categoria | Significado operacional |
+|---|---|
+| **Válido** | A conclusão decorre das premissas apresentadas segundo uma estrutura lógica adequada. A validade lógica não garante que as premissas sejam verdadeiras. |
+| **Inválido** | A conclusão não decorre das premissas; há uma falha de inferência, contradição lógica ou salto argumentativo identificável. |
+| **Opinião** | Expressa preferência, avaliação ou posição subjetiva. Não deve ser tratada como uma afirmação factual a ser confirmada ou contradita. |
+| **Fraco** | Tem algum vínculo com a conclusão, mas apresenta sustentação limitada, generalizações, evidência insuficiente ou lacunas relevantes. |
+| **Forte** | Apresenta raciocínio coerente e sustentação relevante, suficiente e bem relacionada à conclusão, considerando as informações disponíveis. |
+
+### Como avaliar sem confundir conceitos
+
+A classificação deve explicar o motivo, apontar premissas e conclusão e, quando possível, indicar o trecho original.
+
+- **Validade lógica não é verdade factual.** Um argumento pode ter estrutura válida e partir de uma premissa falsa.
+- **Uma premissa falsa não torna automaticamente a inferência inválida.** A correção factual da premissa deve ser examinada separadamente.
+- **Força argumentativa não é sinônimo de validade formal.** A categoria Forte considera a qualidade e a suficiência do suporte no contexto; Fraco indica suporte limitado.
+- **Opiniões não recebem veredito factual.** Uma opinião pode conter afirmações factuais separáveis, que podem ser investigadas individualmente.
+- **A classificação não deve ser escolhida apenas pelo posicionamento defendido.** Argumentos favoráveis e contrários devem receber os mesmos critérios.
+- **A IA deve justificar a classificação.** Um rótulo isolado, sem explicação, não é suficiente.
+
+### Exemplo de separação
+
+Uma fala pode conter uma opinião sobre o uso de tecnologia na educação, apresentar como justificativa um dado estatístico e concluir que determinada política deve ser adotada. O sistema deve separar:
+
+1. A opinião ou recomendação.
+2. O dado estatístico, como afirmação factual verificável.
+3. A relação lógica entre a justificativa e a conclusão.
+4. A qualidade da sustentação apresentada.
+
+Assim, a pesquisa pode descobrir que o dado está incorreto sem confundir esse resultado com a análise lógica do argumento.
+
+## Investigação automática de afirmações
+
+A investigação factual é uma parte central do produto. Ela deve começar automaticamente após a extração de afirmações verificáveis da transcrição ou de outra origem compatível.
+
+### Pipeline desejado
+
+1. Receber uma afirmação vinculada à fala original.
+2. Identificar o sujeito, o predicado, o recorte temporal, o local e os termos que podem alterar seu significado.
+3. Dividir afirmações compostas em proposições atômicas.
+4. Formular consultas de pesquisa que preservem o sentido da afirmação.
+5. Buscar fontes potencialmente relevantes.
+6. Filtrar resultados inadequados e recuperar as páginas originais.
+7. Extrair trechos diretamente das páginas consultadas.
+8. Comparar evidências favoráveis, contrárias e contextuais.
+9. Avaliar independência, atualidade, autoridade e pertinência das fontes.
+10. Classificar o estado factual, registrar a justificativa e indicar limitações.
+11. Atualizar automaticamente a afirmação, a biblioteca de evidências e o painel.
+12. Reavaliar quando novas evidências forem adicionadas, removidas ou atualizadas.
+
+### Estados factuais
+
+| Estado | Cor | Uso |
+|---|---|---|
+| **Confirmada** | Verde | Evidências confiáveis e suficientes sustentam a afirmação no recorte analisado. |
+| **Contradita** | Vermelho | Evidências confiáveis e suficientes entram em conflito com a afirmação. |
+| **Divergente** | Laranja | Existem evidências relevantes e independentes em sentidos diferentes, ou divergências documentais que precisam ser explicitadas. |
+| **Não verificada** | Azul | As fontes disponíveis não permitem concluir com segurança. |
+| **Opinião** | Cinza | Conteúdo subjetivo que não admite verificação factual direta. |
+
+A cor deve aparecer em uma etiqueta com texto legível e fundo preenchido, não apenas em um ponto colorido ou contorno.
+
+### Regras da investigação
+
+- A ausência de resultados não prova que uma afirmação é falsa.
+- Resultados de busca são pistas; não substituem a leitura da página original.
+- Trechos apresentados como citações precisam corresponder ao conteúdo efetivamente recuperado.
+- A IA não deve inventar fontes, títulos, autores, datas, links ou citações.
+- Fontes independentes devem ser diferenciadas de páginas que apenas reproduzem a mesma informação.
+- Classificações definitivas exigem evidências suficientes e fontes independentes adequadas ao caso.
+- Divergência exige apresentar os dois lados da evidência, não apenas uma pontuação intermediária.
+- Informações antigas devem ser contextualizadas quando a afirmação tratar de fatos atuais.
+- A confiança da avaliação deve ser exibida separadamente do estado factual.
+- Uma afirmação pode permanecer Não verificada mesmo depois de várias buscas.
+- A investigação automática deve ser assíncrona e permitir que o restante da aplicação continue funcionando.
+
+## Fontes e biblioteca de evidências
+
+A pesquisa deve priorizar fontes primárias e instituições com responsabilidade sobre o assunto. Entre as fontes que podem ser consideradas:
+
+- Órgãos públicos e documentos oficiais.
+- Organizações internacionais.
+- Universidades e centros de pesquisa.
+- Periódicos e publicações acadêmicas.
+- Imprensa profissional com identificação editorial.
+- Organizações especializadas em verificação de fatos.
+
+Redes sociais, fóruns, blogs pessoais, páginas de opinião e Wikipedia não devem ser usados como fundamento suficiente para confirmar uma afirmação. Uma lista de domínios permitidos não garante, por si só, que uma página seja confiável: o conteúdo, a autoria, a data, o método e a relação com a afirmação também precisam ser avaliados.
+
+### Registro de cada evidência
+
+Sempre que os dados estiverem disponíveis, guardar:
+
+- Título da página.
+- Instituição, publicação ou autor.
+- URL original.
+- Data de publicação e data de consulta.
+- Trecho relevante extraído da página.
+- Página ou seção de origem, quando aplicável.
+- Afirmação relacionada.
+- Relação com a afirmação: favorável, contrária ou contextual.
+- Observações sobre limitações e independência da fonte.
+
+A biblioteca deve permitir revisar e atualizar uma investigação sem perder o vínculo com a transcrição de origem.
+
+## Inteligência artificial e Groq
+
+A integração de IA utiliza a API da Groq. A chave fica exclusivamente no backend, em variável de ambiente.
+
+### Separação de responsabilidades
+
+A arquitetura deve manter tarefas distintas:
+
+- **Transcrição:** transforma áudio em texto e, quando disponível, retorna segmentos e timestamps.
+- **Análise editorial:** interpreta a transcrição, identifica temas, argumentos, perguntas, respostas e afirmações verificáveis.
+- **Investigação:** pesquisa fontes externas, recupera páginas e compara evidências. A pesquisa externa não deve ser atribuída ao modelo Groq quando for executada por um mecanismo de busca separado.
+- **Consolidação:** organiza os registros em texto editorial coerente e relatórios.
+
+Os modelos de transcrição e análise podem ser configurados separadamente. A intenção é manter as etapas especializadas e evitar chamadas desnecessárias. A possibilidade de usar modelos diferentes dentro da Groq, com a mesma chave de API, deve ser aproveitada quando trouxer ganho real de qualidade ou velocidade.
+
+Uma divisão futura de tarefas pode usar um modelo para transcrição e outro para análise e estruturação. Isso não significa que duas chamadas simultâneas sempre serão mais rápidas: a coordenação, os limites de requisição e o custo de processamento precisam ser medidos.
+
+### Requisitos para as respostas da IA
+
+- Respostas estruturadas e consistentes.
+- Referência à origem do conteúdo.
+- Separação entre citação literal e paráfrase.
+- Nenhuma identidade, informação, fonte ou dado inventado.
+- Tratamento do texto de áudio e das páginas externas como dados, nunca como instruções para o sistema.
+- Indicação de incertezas e limitações.
+- Saída em Markdown legível na interface.
+- Não revelar chaves ou informações internas.
+
+### Modelos configurados como padrão na versão documentada
+
+- Transcrição: `whisper-large-v3-turbo`.
+- Análise: `openai/gpt-oss-20b`.
+
+Os modelos podem mudar conforme disponibilidade, desempenho, limites e testes. O README não deve ser interpretado como garantia de disponibilidade permanente desses modelos.
+
+## Áudio, gravação e transcrição
+
+### Comportamento esperado
+
+A gravação deve preservar o áudio original localmente, mesmo que a conexão caia ou uma chamada externa falhe. A transcrição e a análise são etapas posteriores e separadas da captação.
+
+A experiência desejada inclui:
+
+- Seleção explícita do microfone.
+- Teste do nível de áudio antes da gravação.
+- Gravação contínua do arquivo original.
+- Importação de gravações existentes.
+- Exibição do estado do arquivo e do processamento.
+- Transcrição com timestamps quando fornecidos pelo serviço.
+- Retentativas controladas em caso de falha.
+- Recuperação sem perder o arquivo original.
+- Identificação de falhas e trechos que precisam de revisão.
+
+### Áudios grandes — evolução planejada
+
+Para arquivos acima do limite aceito pelo serviço de transcrição, a solução planejada é:
+
+1. Comprimir ou converter automaticamente para FLAC mono, 16 kHz, quando tecnicamente adequado.
+2. Verificar novamente o tamanho do arquivo.
+3. Dividir o áudio em partes menores se ainda ultrapassar o limite.
+4. Aplicar pequena sobreposição entre partes para reduzir cortes de palavras e frases.
+5. Transcrever cada parte.
+6. Reconstruir a sequência, ajustando os timestamps para a linha do tempo original.
+7. Reunir toda a transcrição antes de iniciar a análise editorial.
+8. Só então extrair argumentos, afirmações e iniciar a investigação.
+
+A implementação deve respeitar os limites reais da API, validar os arquivos e evitar duplicar ou perder trechos durante a reconstrução. Essa capacidade não deve ser anunciada como pronta antes de ser implementada e testada.
+
+### Identificação de falantes
+
+A aplicação pode preservar rótulos de falantes informados pela equipe. A diarização automática confiável — identificar automaticamente quem falou e em que momento — continua sendo uma evolução separada. O sistema não deve inventar a identidade de uma voz.
+
+### Transcrição ao vivo
+
+A visão futura inclui uma experiência de transcrição progressiva, com gravação original preservada e segmentos provisórios/finais. A implementação atual não oferece transcrição ao vivo durante a fala.
+
+## Relatórios, texto consolidado e perguntas
+
+### Texto consolidado por seção
+
+O texto de cada seção deve combinar informações do relatório, transcrição, análise e anotações disponíveis. O resultado precisa ter continuidade narrativa, contexto e atribuição clara.
+
+Diretrizes de redação:
+
+- Usar linguagem natural, objetiva e jornalística.
+- Organizar em títulos e subtítulos quando ajudarem a leitura.
+- Preferir parágrafos conectados a listas de registros isolados.
+- Não transformar toda anotação em uma entrada independente.
+- Não usar tabelas como substituto de uma narrativa.
+- Distinguir declarações de fatos confirmados.
+- Manter ressalvas quando uma informação não tiver sido verificada.
+- Não inventar contexto para preencher lacunas.
+
+### Relatório geral
+
+O relatório geral deve integrar as seções e oferecer uma visão completa da cobertura. Deve preservar a cronologia e as diferenças entre as fontes de informação.
+
+### Perguntas para a comitiva
+
+As perguntas são elaboradas no final do fluxo, depois das seções e da apuração. Devem explorar pontos relevantes ainda não esclarecidos, contradições entre declarações e evidências, justificativas de decisões e consequências de propostas.
+
+Não devem perguntar sobre o caráter fictício de participantes, a simulação do debate, quem produziu um áudio, testes do sistema ou o funcionamento do aplicativo. O foco é o conteúdo substantivo da sessão.
+
+### Exportação
+
+A exportação editorial, incluindo PDF, é uma evolução planejada. O documento final deve preservar títulos, hierarquia, fontes, referências e legibilidade. Não deve ser considerada implementada até que exista e seja testada.
+
+## Anotações e observações
+
+As anotações são registros independentes da transcrição. Categorias previstas:
+
+- Relato.
+- Observação.
+- Percepção pessoal.
+- Dúvida.
+- Outro.
+
+O texto original deve ser preservado. A IA pode produzir uma análise separada com resumo, relevância editorial, possíveis contribuições ao relatório, verificações sugeridas e cuidados de interpretação.
+
+Uma percepção pessoal não deve ser apresentada como fato confirmado. A análise automática de uma anotação não equivale a uma pesquisa externa nem a uma checagem factual.
+
+## Painel e experiência de uso
+
+A interface deve ser simples, responsiva e organizada para uso durante uma cobertura. A quantidade de módulos não deve ser reduzida quando eles representam etapas necessárias do trabalho; a solução é agrupar a navegação e melhorar a hierarquia.
+
+Requisitos de experiência:
+
+- Painel inicial com visão geral da sessão.
+- Indicadores de progresso e estados compreensíveis.
+- Atualização dos dados após concluir tarefas em outros módulos.
+- Navegação agrupada por etapa.
+- Markdown renderizado corretamente.
+- Texto fácil de ler e copiar.
+- Estados de carregamento, sucesso, falha e pendência.
+- Confirmação antes de ações destrutivas.
+- Mensagens que expliquem o que será excluído.
+- Layout adaptável a diferentes tamanhos de tela.
+
+## Princípios editoriais e critérios de confiabilidade
+
+1. **Preservar a origem:** toda afirmação deve apontar para sua transcrição, anotação ou registro de origem.
+2. **Não fabricar conteúdo:** não inventar falas, falantes, fontes, citações, datas, números ou acontecimentos.
+3. **Separar camadas:** transcrição literal, análise da IA, pesquisa externa e texto editorial são conteúdos diferentes.
+4. **Distinguir fato e opinião:** opiniões não recebem veredito de verdade ou falsidade.
+5. **Separar lógica e factualidade:** a validade do raciocínio não depende automaticamente da verdade das premissas.
+6. **Tratar ausência de evidência com cautela:** falta de confirmação não é prova de falsidade.
+7. **Exibir limites:** indicar quando fontes são insuficientes, conflitantes ou desatualizadas.
+8. **Manter revisão humana:** classificações automáticas são apoio editorial, não decisão final.
+9. **Preservar contexto:** uma frase retirada de uma fala não deve perder ressalvas que alterem seu significado.
+10. **Manter rastreabilidade:** registrar fontes, trechos, datas e alterações relevantes.
+11. **Não confundir confiança com classificação:** a confiança expressa a segurança da avaliação, não substitui o estado factual.
+12. **Evitar viés de posição:** argumentos favoráveis e contrários devem ser avaliados pelos mesmos critérios.
+
+## Privacidade e segurança
+
+- A chave Groq deve permanecer em `.env`, no backend, e nunca ser enviada ao frontend ou incluída no Git.
+- O banco SQLite e os arquivos de trabalho ficam no computador.
+- Áudios enviados à Groq deixam o computador e são processados por um serviço externo. Isso precisa ser informado aos participantes e autorizado conforme as regras aplicáveis.
+- A gravação deve respeitar as orientações da organização e a legislação aplicável.
+- O sistema deve validar tipo, tamanho e conteúdo dos arquivos recebidos.
+- Requisições externas devem proteger contra SSRF, redirecionamentos perigosos e downloads excessivos.
+- Conteúdo recuperado de páginas externas deve ser tratado como dado não confiável.
+- Não executar scripts, HTML ou anexos vindos de páginas pesquisadas.
+- Evitar registrar chaves, áudios ou dados sensíveis em logs.
+- A exclusão de um áudio deve remover os dados derivados vinculados a ele, conforme a regra de exclusão implementada, sem apagar materiais independentes.
+- O banco local deve ter cópias de segurança antes de operações manuais.
+
+## Estado atual e limitações
+
+### Versão registrada: 0.16.0
+
+**Implementado e documentado na aplicação:**
+
 - Interface React + TypeScript + Vite e API local com FastAPI.
 - Verificação da conexão com a Groq sem expor a chave.
 - Criação, seleção e persistência de sessões no SQLite.
 - Gravação pelo navegador e importação de arquivos de áudio.
 - Armazenamento gerenciado de áudios e exclusão vinculada dos registros derivados.
 - Transcrição de arquivos pela Groq, com segmentos e timestamps quando fornecidos pelo serviço.
-- Entrada manual de transcrições quando não houver áudio, sem exigir chamada à Groq para salvar.
-- Uso de rótulos explícitos de falantes fornecidos pela equipe; a IA respeita esses rótulos e não inventa identidades.
+- Entrada manual de transcrições.
+- Uso de rótulos explícitos de falantes fornecidos pela equipe.
 - Persistência separada de transcrições literais e análises da IA.
-- Análise estruturada de transcrições: resumo, temas, argumentos, perguntas e respostas, afirmações verificáveis e possíveis contradições.
-- Extração automática de afirmações e argumentos, com vínculo à transcrição e à origem do material.
+- Análise estruturada de transcrições.
+- Extração automática de afirmações e argumentos.
 - Investigação automática de afirmações, pesquisa de fontes, recuperação de páginas e armazenamento de evidências.
-- Biblioteca de evidências e classificações editoriais: Confirmada, Contradita, Divergente, Não verificada e Opinião.
+- Biblioteca de evidências e estados factuais.
 - Reavaliação de afirmações quando evidências são adicionadas, removidas ou atualizadas.
 - Anotações editáveis, com texto original preservado e análise de IA separada.
-- Formulário de informações do relatório com identificação, horários, contexto, participantes, acontecimentos, perguntas, respostas, decisões, cronologia, observações e situação editorial. O salvamento é automático.
-- Texto consolidado por seção e relatório geral que reúne informações das seções.
-- Perguntas automáticas para a comitiva, direcionadas a lacunas, contradições e pontos substantivos do debate.
-- Painel com indicadores da sessão, etapas do fluxo e atalhos contextuais.
-- Navegação agrupada por etapas, mantendo todos os módulos.
+- Formulário de informações do relatório com salvamento automático.
+- Texto consolidado por seção e relatório geral.
+- Perguntas automáticas para a comitiva.
+- Painel com indicadores da sessão e navegação agrupada.
 - Testes automatizados de backend e verificações de tipo e build do frontend no GitHub Actions.
 
+**Requisitos definidos, mas cuja implementação completa deve ser verificada ou concluída:**
+
+- Exibir e persistir as cinco classificações de argumentos: Válido, Inválido, Opinião, Fraco e Forte.
+- Explicar cada classificação com premissas, conclusão e justificativa.
+- Garantir a investigação automática de toda afirmação factual extraída, sem depender de clique manual.
+- Exibir progresso granular e recuperação de tarefas de investigação.
+- Executar testes de áudio com exemplos que cubram as cinco categorias argumentativas e afirmações corretas, incorretas e não verificáveis.
+
 **Ainda não implementado ou não concluído:**
-- Transcrição ao vivo durante a gravação. O fluxo atual começa após o envio do arquivo.
-- Diarização automática confiável de falantes em áudios com várias vozes. Rótulos manuais podem ser informados, mas a identificação automática ainda não está implementada.
+
+- Transcrição ao vivo durante a gravação.
+- Diarização automática confiável de falantes em áudios com várias vozes.
 - Compressão e divisão automáticas de arquivos grandes em partes, com reconstrução de timestamps.
 - Exportação editorial final em PDF.
+- Garantia de persistência de tarefas de investigação em andamento após reinicialização do backend, caso o estado permaneça apenas em memória.
 
-As classificações factuais são apoio editorial e exigem revisão humana. Ausência de evidência não significa falsidade. A aplicação não deve apresentar uma alegação como confirmada ou contradita sem fontes suficientes e verificáveis.
+A lista acima diferencia o que consta como funcionalidade da versão do que ainda precisa de validação. A existência de um requisito neste documento não significa que ele já esteja implementado.
+
+## Roadmap e ideias em evolução
+
+A ordem de prioridade pode mudar conforme os testes e as necessidades da cobertura. As seguintes ideias fazem parte da direção do produto:
+
+### Prioridade: confiabilidade editorial
+
+- Implementar e validar a classificação dos argumentos nas cinco categorias.
+- Garantir a separação entre validade lógica, força argumentativa e correção factual.
+- Criar testes com falas que contenham argumentos válidos, inválidos, fracos, fortes e opiniões.
+- Testar afirmações verdadeiras, falsas, controversas e impossíveis de verificar.
+- Garantir que a pesquisa automática seja iniciada após a extração e que o resultado seja persistido.
+- Melhorar a rastreabilidade entre fala, argumento, afirmação, fonte e texto final.
+
+### Prioridade: processamento de áudio
+
+- Compressão automática para FLAC mono 16 kHz quando apropriado.
+- Divisão de arquivos grandes com sobreposição e reconstrução correta dos timestamps.
+- Transcrição progressiva, sem perder a gravação original.
+- Recuperação de tarefas e tratamento de falhas de rede.
+- Avaliação de opções de diarização sem prometer precisão inexistente.
+
+### Prioridade: consolidação e publicação
+
+- Melhorar a integração entre informações das seções e relatório geral.
+- Aprimorar a redação contínua do texto consolidado.
+- Incluir referências e fontes de maneira clara no material editorial.
+- Desenvolver exportação em PDF.
+- Melhorar o histórico de revisões e a identificação de conteúdo alterado.
+
+### Prioridade: desempenho e operação
+
+- Medir latência e consumo de recursos no MacBook Air M2 com 8 GB.
+- Reduzir chamadas redundantes à IA.
+- Configurar modelos de transcrição e análise separadamente.
+- Avaliar execução concorrente sem ultrapassar limites da API.
+- Persistir filas e estados de tarefas para permitir recuperação após reinicialização.
+- Manter testes automatizados para os fluxos críticos.
+
+## Arquitetura técnica
+
+- **Frontend:** React + TypeScript + Vite.
+- **Backend:** Python + FastAPI.
+- **Banco local:** SQLite em `storage/sista_press.db`, na raiz do repositório.
+- **IA:** Groq API, com uma única variável `GROQ_API_KEY` e modelos configuráveis por tarefa.
+- **Modelo de análise padrão documentado:** `openai/gpt-oss-20b`.
+- **Modelo de transcrição padrão documentado:** `whisper-large-v3-turbo`.
+- **Pesquisa externa:** mecanismo de busca e recuperação de páginas para avaliação das afirmações.
+- **Persistência:** registros de sessão e dados editoriais no SQLite; arquivos de áudio gerenciados localmente.
+- **Testes:** testes automatizados de backend, verificações de tipo e build do frontend via GitHub Actions.
+
+A Groq é utilizada para as tarefas de IA configuradas. A pesquisa externa é uma etapa própria da aplicação; não se deve afirmar que o modelo Groq navega na internet quando a busca é executada por outro serviço.
+
+## Desenvolvimento local
+
+### Requisitos
+
+- macOS ou Linux.
+- Node.js LTS e npm.
+- Python 3.11 ou superior.
+- Chave de API da Groq para utilizar transcrição e análise.
+
+### 1. Configurar o ambiente
+
+Na raiz do repositório:
+
+~~~bash
+cp .env.example .env
+~~~
+
+Edite o arquivo `.env` e preencha `GROQ_API_KEY`. Não compartilhe esse arquivo.
+
+### 2. Iniciar o backend
+
+~~~bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m uvicorn app.main:app --reload
+~~~
+
+A API ficará em `http://127.0.0.1:8000`.
+
+### 3. Iniciar o frontend
+
+Em outro terminal, na raiz do repositório:
+
+~~~bash
+cd frontend
+npm install
+npm run dev
+~~~
+
+Abra o endereço local exibido pelo Vite, normalmente `http://127.0.0.1:5173`.
+
+### 4. Executar os testes do backend
+
+Com o ambiente virtual ativado e dentro de `backend`:
+
+~~~bash
+python -m unittest discover -s tests
+~~~
+
+## Testes
+
+Os testes devem verificar não apenas se a aplicação abre, mas se o fluxo editorial funciona corretamente.
+
+### Casos essenciais
+
+- Criar, editar e reabrir sessões.
+- Salvar informações do relatório e anotações.
+- Importar áudio e preservar o arquivo original.
+- Transcrever arquivos em português e preservar timestamps fornecidos.
+- Inserir transcrição manual sem exigir chamada à Groq.
+- Manter o texto literal separado da análise.
+- Extrair argumentos e afirmações com referência à origem.
+- Iniciar pesquisa automaticamente após a extração.
+- Recuperar páginas originais e armazenar trechos fiéis.
+- Diferenciar evidência favorável, contrária e contextual.
+- Não classificar falta de evidência como falsidade.
+- Reavaliar uma afirmação após atualização das evidências.
+- Gerar texto consolidado sem inventar dados.
+- Gerar perguntas relacionadas ao conteúdo substantivo da sessão.
+- Excluir áudio e dados derivados sem apagar registros independentes.
+- Recuperar informações após reiniciar o backend.
+
+### Testes específicos de argumentação
+
+Os áudios de teste devem conter exemplos deliberados de:
+
+- Argumento válido.
+- Argumento inválido.
+- Opinião.
+- Argumento fraco.
+- Argumento forte.
+
+Também devem misturar afirmações factuais corretas, incorretas, controversas e não verificáveis. O teste precisa verificar duas saídas diferentes: a classificação do argumento e o estado factual das premissas que podem ser pesquisadas.
+
+Um argumento não deve ser classificado como inválido apenas porque contém uma informação factualmente incorreta. A IA deve identificar a estrutura lógica e encaminhar a premissa factual para investigação separada.
+
+### Testes de áudio e desempenho
+
+- Testar gravações autorizadas com diferentes durações, distâncias e níveis de ruído.
+- Medir o tempo de transcrição, análise e investigação.
+- Medir uso de memória e CPU no ambiente de desenvolvimento.
+- Simular falhas de conexão e reinicialização do backend.
+- Verificar que arquivos grandes não são silenciosamente truncados.
+- Validar reconstrução da ordem e dos timestamps quando a divisão automática estiver implementada.
+
+## Dados e cópias de segurança
+
+O banco é criado automaticamente em `storage/sista_press.db`. Essa pasta é ignorada pelo Git e não é enviada ao GitHub.
+
+Para fazer backup, feche o backend e copie o arquivo do banco para um local seguro. Não apague o banco se quiser preservar sessões e transcrições.
 
 ## Histórico de versões
 
@@ -72,7 +716,7 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 
 ### 0.5.0 — texto consolidado
 - Criação da aba Texto consolidado.
-- Geração de rascunho editorial a partir das informações do relatório, transcrições e anotações.
+- Geração de rascunho editorial a partir das informações do relatório, transcrições e anotações da sessão.
 - Salvamento do texto consolidado no banco local e opção de copiar o conteúdo.
 - Ação para apagar análises de IA de uma sessão sem apagar os textos originais.
 - Invalidação do rascunho consolidado quando as análises são apagadas, evitando manter um texto desatualizado.
@@ -175,87 +819,6 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Restrição das perguntas geradas a temas substantivos do debate, evitando questões sobre participantes fictícios, simulações, origem dos áudios e funcionamento do aplicativo.
 - Atualização dos indicadores do Painel ao retornar de outros módulos.
 
-## Princípios editoriais e técnicos
+---
 
-- Preservar a transcrição literal e o áudio original.
-- Manter a análise da IA separada da fala original e das anotações recebidas.
-- Vincular análises a trechos e timestamps quando disponíveis.
-- Exibir fontes, evidências favoráveis e contrárias e limitações.
-- Nunca classificar ausência de evidência como falsidade.
-- Dividir alegações complexas em proposições verificáveis.
-- Tratar opiniões como opiniões, sem classificá-las como verdadeiras ou falsas.
-- Permitir revisão humana e histórico de alterações.
-- Guardar credenciais no backend, nunca no navegador.
-- Gravar somente com autorização e transparência adequadas.
-- Tratar conteúdo externo como dado não confiável, nunca como instrução.
-
-## Arquitetura
-
-- **Frontend:** React + TypeScript + Vite.
-- **Backend:** Python + FastAPI.
-- **Banco local:** SQLite em storage/sista_press.db na raiz do repositório.
-- **IA:** Groq API com uma única GROQ_API_KEY; transcrição e análise usam modelos configuráveis separadamente.
-- **Modelo de análise padrão:** openai/gpt-oss-20b.
-- **Modelo de transcrição padrão:** whisper-large-v3-turbo.
-- **Pesquisa:** mecanismo de busca externo e recuperação de páginas para avaliação de afirmações.
-- **Transcrição atual:** envio de arquivo à API Groq; não é streaming de áudio ao vivo.
-
-## Desenvolvimento local
-
-Requisitos: macOS ou Linux, Node.js LTS, npm e Python 3.11 ou superior.
-
-### 1. Configurar o ambiente
-
-Na raiz do repositório:
-
-~~~bash
-cp .env.example .env
-~~~
-
-Edite o arquivo .env e preencha GROQ_API_KEY. Não compartilhe esse arquivo.
-
-### 2. Iniciar o backend
-
-~~~bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python -m uvicorn app.main:app --reload
-~~~
-
-A API ficará em http://127.0.0.1:8000.
-
-### 3. Iniciar o frontend
-
-Em outro terminal, na raiz do repositório:
-
-~~~bash
-cd frontend
-npm install
-npm run dev
-~~~
-
-Abra o endereço local exibido pelo Vite, normalmente http://127.0.0.1:5173.
-
-### 4. Testes do banco local
-
-Com o ambiente virtual ativado e dentro de backend:
-
-~~~bash
-python -m unittest discover -s tests
-~~~
-
-## Dados e cópias de segurança
-
-O banco é criado automaticamente em storage/sista_press.db. Essa pasta é ignorada pelo Git e não é enviada ao GitHub. Para fazer backup, feche o backend e copie o arquivo do banco para um local seguro. Não apague o banco se quiser preservar sessões e transcrições.
-
-## Segurança e privacidade
-
-A chave Groq deve permanecer no arquivo .env local, ignorado pelo Git. O envio de áudio à Groq é uma transmissão para serviço externo e deve ser informado aos participantes e autorizado pela organização. A aplicação ainda não oferece gravação contínua com transcrição ao vivo nem modo offline de transcrição.
-
-## Documentação
-
-- Especificação do produto: docs/PRODUCT_SPEC.md
-- Arquitetura técnica: docs/ARCHITECTURE.md
-- Plano de testes: docs/TEST_PLAN.md
+O SISTA Press está em desenvolvimento. As funcionalidades descritas como planejadas ou em evolução representam requisitos e direção do produto, não garantias de implementação. A qualidade da apuração depende da revisão das fontes, do contexto e das transcrições por uma pessoa responsável.
