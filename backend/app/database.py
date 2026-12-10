@@ -248,6 +248,7 @@ def save_transcription(session_id: str, filename: str, data: dict[str, Any]) -> 
             data.get("text", ""),
             json.dumps(data.get("segments", []), ensure_ascii=False), timestamp,
         ))
+        _invalidate_consolidated_text(db, session_id)
     return {"id": transcript_id, "session_id": session_id, "filename": filename,
             "model": data.get("model", ""), "language": data.get("language", "pt"),
             "duration": data.get("duration"), "text": data.get("text", ""),
