@@ -1,5 +1,7 @@
 # SISTA Press
 
+**Versão atual: 0.17.0** · Processamento editorial e investigação automática em evolução.
+
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
 O SISTA Press é uma aplicação web local concebida para apoiar uma cobertura jornalística do início ao fim: organização da sessão, registro de áudio, transcrição literal, análise editorial, identificação de argumentos, investigação automática de afirmações, biblioteca de evidências, anotações, consolidação do material e preparação de perguntas para a comitiva.
@@ -483,7 +485,7 @@ Requisitos de experiência:
 
 ## Estado atual e limitações
 
-### Versão registrada: 0.16.0
+### Versão registrada: 0.17.0
 
 **Implementado e documentado na aplicação:**
 
@@ -496,10 +498,11 @@ Requisitos de experiência:
 - Entrada manual de transcrições.
 - Uso de rótulos explícitos de falantes fornecidos pela equipe.
 - Persistência separada de transcrições literais e análises da IA.
-- Análise estruturada de transcrições.
+- Análise estruturada de transcrições em blocos sequenciais, processando todos os segmentos sem truncar silenciosamente o restante do áudio.
+- Classificação dos argumentos em Válido, Inválido, Opinião, Fraco e Forte, com justificativa separada da verificação factual.
 - Extração automática de afirmações e argumentos.
 - Investigação automática de afirmações, pesquisa de fontes, recuperação de páginas e armazenamento de evidências.
-- Biblioteca de evidências e estados factuais.
+- Biblioteca de evidências e estados factuais. Páginas recuperadas permanecem disponíveis para revisão mesmo quando a avaliação automática falha; snippets de busca não são apresentados como citações literais.
 - Reavaliação de afirmações quando evidências são adicionadas, removidas ou atualizadas.
 - Anotações editáveis, com texto original preservado e análise de IA separada.
 - Formulário de informações do relatório com salvamento automático.
@@ -508,13 +511,12 @@ Requisitos de experiência:
 - Painel com indicadores da sessão e navegação agrupada.
 - Testes automatizados de backend e verificações de tipo e build do frontend no GitHub Actions.
 
-**Requisitos definidos, mas cuja implementação completa deve ser verificada ou concluída:**
+**Requisitos que ainda precisam de validação com gravações reais:**
 
-- Exibir e persistir as cinco classificações de argumentos: Válido, Inválido, Opinião, Fraco e Forte.
-- Explicar cada classificação com premissas, conclusão e justificativa.
-- Garantir a investigação automática de toda afirmação factual extraída, sem depender de clique manual.
-- Exibir progresso granular e recuperação de tarefas de investigação.
-- Executar testes de áudio com exemplos que cubram as cinco categorias argumentativas e afirmações corretas, incorretas e não verificáveis.
+- Confirmar a cobertura das cinco categorias argumentativas em diferentes estilos de fala e debates.
+- Testar se a extração captura todas as afirmações numéricas, legais, institucionais e científicas relevantes.
+- Medir a investigação automática com afirmações verdadeiras, falsas, controversas e não verificáveis.
+- Avaliar a recuperação de tarefas após falhas e reinicialização do backend.
 
 **Ainda não implementado ou não concluído:**
 
@@ -808,6 +810,20 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Ausência de timestamps inventados em transcrições manuais.
 - Integração do texto manual ao fluxo de análise e investigação.
 - Invalidação do texto consolidado quando uma nova transcrição é adicionada.
+
+### 0.17.0 — análise integral, classificação argumentativa e resiliência da investigação
+- Análise de transcrições em blocos sequenciais com índices globais, evitando limitar a leitura aos primeiros 500 segmentos ou a um único trecho inicial.
+- Consolidação de resumos, argumentos, afirmações, perguntas e pontos editoriais produzidos em cada bloco.
+- Classificação dos argumentos em Válido, Inválido, Opinião, Fraco e Forte, acompanhada de justificativa.
+- Separação explícita entre validade lógica, força argumentativa e veracidade das premissas.
+- Extração ampliada de afirmações para evitar descartar alegações numéricas, legais, institucionais e científicas.
+- Redução do contexto enviado à Groq durante a checagem, priorizando até quatro páginas originais e trechos limitados para reduzir consumo de tokens.
+- Serialização das avaliações Groq e espera automática em respostas de limite 429, respeitando o intervalo informado pelo serviço.
+- Preservação das páginas recuperadas na biblioteca mesmo quando a avaliação da IA falha, mantendo a afirmação como Não verificada.
+- Remoção de snippets de busca usados como se fossem citações: somente trechos literais encontrados na página são exibidos como excertos.
+- Exibição da classificação dos argumentos na aba de análise e na área de afirmações e argumentos.
+- Identificação da situação factual da afirmação separada da relação de cada fonte com ela.
+- Alinhamento das versões da API e do frontend para 0.17.0.
 
 ### 0.16.0 — painel de cobertura e navegação editorial
 - Redesenho do Painel com indicadores da sessão, etapas do fluxo e atalhos contextuais.
