@@ -4,7 +4,7 @@ Sistema pessoal de apoio à cobertura jornalística do SISTA IV.
 
 Aplicação web local para organizar sessões, gravações, transcrições, evidências e relatórios. O banco SQLite e os arquivos de trabalho ficam no computador; a transcrição via Groq exige internet e envia o áudio selecionado ao serviço externo.
 
-## Estado atual — versão 0.14.0
+## Estado atual — versão 0.15.0
 
 **Implementado:**
 - Interface React + TypeScript.
@@ -12,6 +12,8 @@ Aplicação web local para organizar sessões, gravações, transcrições, evid
 - Verificação da conexão com a Groq sem expor a chave.
 - Importação e gravação de áudio pelo navegador (a gravação é baixada localmente).
 - Transcrição de arquivos pela Groq, com segmentos e timestamps quando fornecidos pelo serviço.
+- Entrada manual de transcrições quando não houver áudio, sem exigir chamada à Groq para salvar.
+- Identificação explícita de falantes por rótulos textuais informados pela equipe; a IA respeita esses rótulos e não inventa identidades.
 - Criação e seleção de sessões.
 - Persistência de sessões, relatórios, transcrições e anotações no SQLite.
 - Formulário de informações do relatório com identificação, horários, contexto, participantes, acontecimentos, perguntas, respostas, decisões, cronologia, observações e situação editorial. O salvamento é automático.
@@ -129,6 +131,13 @@ Cada anotação pode ser editada ou excluída na própria aba Anotações e obse
 - Avisos técnicos de simulação e teste não devem ser extraídos como afirmações jornalísticas.
 
 As classificações são resultados preliminares de apoio editorial. A ausência de resultados não prova falsidade, e toda conclusão deve ser conferida nas fontes originais.
+
+## Versão 0.15.0 — transcrição manual e identificação de falantes
+
+- A aba Transcrição literal aceita texto digitado ou colado mesmo quando não existe arquivo de áudio.
+- O registro manual é identificado como tal, salvo no SQLite e integrado aos mesmos fluxos de análise, investigação, perguntas, afirmações e texto consolidado.
+- Rótulos explícitos como “Moderador” e “Debatedor a favor 1” podem ser incluídos antes de cada fala. A IA usa somente esses rótulos fornecidos; não tenta identificar pessoas pela voz ou presumir posições.
+- Registros sem áudio não recebem timestamps inventados. O texto manual invalida automaticamente o rascunho consolidado anterior.
 
 ## Versão 0.14.0 — investigação assíncrona e perguntas editoriais
 
