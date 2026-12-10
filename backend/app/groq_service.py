@@ -159,7 +159,10 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
                     "premissas factuais relevantes usadas nos argumentos; cada objeto contém segmento_indice, "
                     "citacao_exata, alegacao_normalizada, verificavel, motivo), "
                     "contradicoes_internas (lista de objetos com descricao, segmentos_indices), "
+                    "perguntas_comitiva (lista de objetos com pergunta, motivo, prioridade [Alta, Média ou Baixa], relacionada_a e segmentos_indices), "
                     "pontos_editoriais (lista), limitacoes (lista). "
+                    "Gere de 3 a 8 perguntas objetivas para a comitiva de imprensa, priorizando lacunas de informação, dados sem fonte, contradições, critérios de decisão e impactos. "
+                    "As perguntas devem ser neutras, específicas e não presumir que uma alegação seja verdadeira. Não repita perguntas já respondidas; gere menos se necessário. "
                     "Não trate um argumento inteiro como fato: identifique sua estrutura e extraia separadamente "
                     "as premissas factuais verificáveis para pesquisa externa. Não omita uma afirmação factual "
                     "apenas porque ela aparece dentro de um argumento. Separe opiniões e juízos de valor. "
@@ -235,6 +238,17 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         "perguntas_respostas": [item for item in list_field("perguntas_respostas") if isinstance(item, dict)],
         "alegacoes": allegations,
         "contradicoes_internas": [item for item in list_field("contradicoes_internas") if isinstance(item, dict)],
+        "perguntas_comitiva": [
+            {
+                "pergunta": str(item.get("pergunta") or "")[:1000],
+                "motivo": str(item.get("motivo") or "")[:1000],
+                "prioridade": str(item.get("prioridade") or "Média") if str(item.get("prioridade") or "Média") in {"Alta", "Média", "Baixa"} else "Média",
+                "relacionada_a": str(item.get("relacionada_a") or "")[:700],
+                "segmentos_indices": valid_indices(item.get("segmentos_indices")),
+            }
+            for item in list_field("perguntas_comitiva", 12)
+            if isinstance(item, dict) and str(item.get("pergunta") or "").strip()
+        ],
         "pontos_editoriais": [str(x)[:500] for x in list_field("pontos_editoriais")],
         "limitacoes": [str(x)[:500] for x in list_field("limitacoes")],
         "model": model,
