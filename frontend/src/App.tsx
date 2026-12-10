@@ -595,9 +595,18 @@ function QuestionsPanel({sessionId,transcriptions}:{sessionId:string;transcripti
     void refreshWhileRunning();
     return()=>{active=false;window.clearInterval(timer);};
   },[sessionId]);
+  const excludedQuestionPatterns = [
+    /participantes?\s+fict[ií]cios?/i,
+    /personagens?\s+fict[ií]cios?/i,
+    /debate\s+(?:foi|é)\s+simulad[oa]/i,
+    /quem\s+criou\s+(?:o\s+)?[áa]udio/i,
+    /origem\s+(?:da|do)\s+grava[cç][aã]o/i,
+    /teste\s+(?:do|de)\s+(?:aplicativo|sistema)/i,
+    /funcionamento\s+do\s+aplicativo/i,
+  ];
   const questions=liveTranscriptions.flatMap(t=>(t.analysis?.analysis.perguntas_comitiva??[]).map((q,i)=>({
     key:t.id+"-"+i, filename:t.filename, ...q
-  })));
+  }))).filter(q=>!excludedQuestionPatterns.some(pattern=>pattern.test(q.pergunta||"")));
   const priorityClass=(value:string)=>value==="Alta"?"high":value==="Baixa"?"low":"medium";
   if(questions.length===0) return <div className="form-section"><Empty text="As perguntas aparecerão aqui depois que a IA analisar as transcrições. Elas serão formuladas a partir de lacunas, contradições e pontos que merecem esclarecimento."/><p className="editorial-disclaimer">As perguntas são sugestões editoriais, não afirmações de que houve irregularidade ou erro. Revise a pertinência antes de encaminhá-las à comitiva.</p></div>;
   return <div className="transcript-history">
