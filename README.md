@@ -1,6 +1,6 @@
 # SISTA Press
 
-**Versão atual: 0.19.0** · Processamento editorial e investigação automática em evolução.
+**Versão atual: 0.20.0** · Processamento editorial e investigação automática em evolução.
 
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
@@ -486,7 +486,7 @@ Requisitos de experiência:
 
 ## Estado atual e limitações
 
-### Versão registrada: 0.18.0
+### Versão registrada: 0.20.0
 
 **Implementado e documentado na aplicação:**
 
@@ -511,6 +511,15 @@ Requisitos de experiência:
 - Texto consolidado por seção e relatório geral.
 - Perguntas automáticas para a comitiva.
 - Painel com indicadores da sessão e navegação agrupada.
+- Gerenciador global de tarefas persistidas no SQLite para transcrição, análise, investigação e geração de relatórios, com acompanhamento independente da aba ativa.
+- Estados de tarefa, progresso por etapa, consulta após atualização da página e identificação explícita de tarefas interrompidas após reinício do backend.
+- Proteção contra solicitações simultâneas duplicadas por chaves de idempotência nas operações de processamento.
+- Conversão temporária de áudio para FLAC mono 16 kHz quando isso reduz o tamanho ou permite respeitar o limite da API; o arquivo original permanece preservado.
+- Divisão automática de arquivos grandes em trechos com sobreposição, reconstrução dos timestamps na linha do tempo original e registro dos metadados de processamento.
+- Limite padrão conservador de 24.000.000 bytes por envio à Groq, configurável conforme o limite real da conta.
+- Cadastro persistente de falantes por sessão e atribuição manual de falantes a segmentos sem modificar o texto literal.
+- Histórico de versões das informações do relatório e do texto consolidado, com opção de restauração sem perder a versão atual.
+- Exportação de relatórios e textos editoriais pela função de impressão do navegador, com layout próprio para salvar em PDF.
 - Testes automatizados de backend e verificações de tipo e build do frontend no GitHub Actions.
 
 **Requisitos que ainda precisam de validação com gravações reais:**
@@ -522,11 +531,10 @@ Requisitos de experiência:
 
 **Ainda não implementado ou não concluído:**
 
-- Transcrição ao vivo durante a gravação.
-- Diarização automática confiável de falantes em áudios com várias vozes.
-- Compressão e divisão automáticas de arquivos grandes em partes, com reconstrução de timestamps.
-- Exportação editorial final em PDF.
-- Garantia de persistência de tarefas de investigação em andamento após reinicialização do backend, caso o estado permaneça apenas em memória.
+- Transcrição em streaming realmente ao vivo. A API Whisper da Groq utilizada pelo projeto recebe arquivos; o processamento em partes é assíncrono e não equivale a streaming contínuo.
+- Diarização automática confiável para separar vozes em gravações com várias pessoas. O cadastro de falantes e a atribuição manual por segmento já estão disponíveis, mas o sistema não identifica biometricamente a pessoa pela voz.
+- Validação de ponta a ponta com gravações reais longas, ruído, sobreposição de falas e diferentes microfones.
+- Testes operacionais de recuperação após queda de energia, encerramento forçado e falhas de disco. Tarefas interrompidas ficam registradas e precisam ser reiniciadas conscientemente; chamadas externas não são repetidas automaticamente.
 
 A lista acima diferencia o que consta como funcionalidade da versão do que ainda precisa de validação. A existência de um requisito neste documento não significa que ele já esteja implementado.
 
@@ -564,9 +572,9 @@ A estimativa de tokens é deliberadamente conservadora e não substitui a mediç
 
 ### O que ainda precisa ser concluído e validado
 
-- Persistir no SQLite o estado geral dos jobs de pesquisa, checagem e geração de relatório; os checkpoints por bloco da análise de transcrição já são persistidos e retomados.
+- A persistência dos jobs e o acompanhamento global por etapa foram incorporados nesta versão. Após reinício, tarefas em execução são marcadas como interrompidas; não são repetidas automaticamente para evitar custos duplicados ou efeitos colaterais.
 - Testar a estimativa e a fila com os limites reais da conta Groq e gravações longas.
-- Melhorar o acompanhamento de progresso por bloco, afirmação e fonte na interface.
+- Ampliar o progresso detalhado para cada fonte e etapa de checagem, além do progresso por afirmação já exibido.
 - Validar a cobertura do relatório gerado e a diversidade real das fontes em casos complexos.
 
 **Importante:** nenhuma IA ou pesquisa aberta oferece erro zero. O sistema deve preservar a origem, declarar falhas e manter afirmações como Não verificadas quando as fontes forem insuficientes. Os itens pendentes acima não devem ser apresentados como recursos já concluídos.
@@ -588,19 +596,16 @@ A ordem de prioridade pode mudar conforme os testes e as necessidades da cobertu
 
 ### Prioridade: processamento de áudio
 
-- Compressão automática para FLAC mono 16 kHz quando apropriado.
-- Divisão de arquivos grandes com sobreposição e reconstrução correta dos timestamps.
-- Transcrição progressiva, sem perder a gravação original.
-- Recuperação de tarefas e tratamento de falhas de rede.
-- Avaliação de opções de diarização sem prometer precisão inexistente.
+- Conversão FLAC mono 16 kHz, divisão com sobreposição e reconstrução de timestamps implementadas; dependem de FFmpeg e FFprobe instalados no computador.
+- A transcrição contínua em streaming e a diarização automática permanecem fora das capacidades do endpoint Whisper de arquivos utilizado nesta versão.
+- Validar o fluxo com gravações reais longas e revisar a atribuição manual de falantes em sessões com muitas vozes.
 
 ### Prioridade: consolidação e publicação
 
+- Exportação por impressão do navegador e histórico restaurável de versões incorporados.
 - Melhorar a integração entre informações das seções e relatório geral.
-- Aprimorar a redação contínua do texto consolidado.
-- Incluir referências e fontes de maneira clara no material editorial.
-- Desenvolver exportação em PDF.
-- Melhorar o histórico de revisões e a identificação de conteúdo alterado.
+- Aprimorar a redação contínua do texto consolidado e a apresentação de referências.
+- Avaliar exportação PDF gerada diretamente pelo backend se o fluxo de impressão não atender ao formato editorial necessário.
 
 ### Prioridade: desempenho e operação
 
@@ -855,6 +860,20 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Ausência de timestamps inventados em transcrições manuais.
 - Integração do texto manual ao fluxo de análise e investigação.
 - Invalidação do texto consolidado quando uma nova transcrição é adicionada.
+
+### 0.20.0 — processamento persistente, áudio adaptativo e histórico editorial
+- Inclusão de gerenciador global de tarefas persistidas no SQLite para transcrição, análises, investigação, consolidação e relatório geral.
+- Monitoramento global de tarefas com progresso por etapa, estados de fila, execução, conclusão, falha e interrupção.
+- Proteção contra solicitações simultâneas duplicadas por chaves de idempotência.
+- Início automático da investigação no backend após salvar uma transcrição de áudio ou texto, sem depender da aba aberta no navegador.
+- Conversão temporária para FLAC mono 16 kHz e divisão automática de áudios grandes em trechos com sobreposição, usando FFmpeg/FFprobe.
+- Reconstrução dos timestamps na linha do tempo original e persistência dos metadados de processamento.
+- Limite padrão de 24 MB por envio à Groq, com configuração para contas com cotas maiores.
+- Cadastro persistente de falantes por sessão e atribuição manual de falantes aos segmentos, preservando o texto literal.
+- Histórico de versões de relatórios e textos consolidados, com restauração e preservação da versão substituída.
+- Exportação de relatórios e textos por impressão do navegador em formato PDF.
+- Correção de fallback específico para erro de validação JSON da Groq.
+- Testes automatizados de tarefas, idempotência, progresso, histórico, metadados de áudio e atribuição de falantes.
 
 ### 0.19.0 — contexto editorial da SISTA IV 2027
 - Inclusão do tema oficial DEPENDÊNCIA, das datas de 21 a 23 de maio de 2027 e do local Centro Educacional São Tomás de Aquino.
