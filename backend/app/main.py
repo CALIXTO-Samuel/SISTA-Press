@@ -42,13 +42,18 @@ def _run_investigation_job(session_id: str, job_id: str, force: bool) -> None:
     with _INVESTIGATION_LOCK:
         current = _INVESTIGATION_JOBS.get(session_id)
         if current and current.get("job_id") == job_id:
-            _INVESTIGATION_JOBS[session_id] = {**current, **state}
+            if current.get("rerun_requested"):
+                current["rerun_requested"] = False
+                _INVESTIGATION_EXECUTOR.submit(_run_investigation_job, session_id, job_id, False)
+            else:
+                _INVESTIGATION_JOBS[session_id] = {**current, **state}
 
 
 def _start_investigation_job(session_id: str, force: bool = False) -> dict[str, Any]:
     with _INVESTIGATION_LOCK:
         current = _INVESTIGATION_JOBS.get(session_id)
         if current and current.get("status") == "running":
+            current["rerun_requested"] = True
             return dict(current)
         job_id = str(uuid4())
         job = {"job_id": job_id, "status": "running", "result": None, "error": "",
