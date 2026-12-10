@@ -4,6 +4,7 @@ import ipaddress
 import json
 import os
 import socket
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -601,18 +602,39 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
 
     researched = failed = empty = opinions = 0
     claims = database.list_claims(session_id) or []
-    for claim in claims:
-        if not force and claim.get("research_status") in {"Concluída", "Não aplicável"}:
-            continue
-        outcome = _investigate_claim(session_id, claim)
-        if outcome == "researched":
-            researched += 1
-        elif outcome == "failed":
-            failed += 1
-        elif outcome == "empty":
-            empty += 1
-        elif outcome == "opinion":
-            opinions += 1
+    pending_claims = [
+        claim for claim in claims
+        if force or claim.get("research_status") not in {"Concluída", "Não aplicável"}
+    ]
+
+    def investigate_safely(claim: dict[str, Any]) -> str:
+        try:
+            return _investigate_claim(session_id, claim)
+        except Exception as exc:
+            database.update_claim_research(
+                claim["id"], "Falha na pesquisa", str(claim.get("normalized_claim") or "")[:500],
+                database.now(),
+                "Ocorreu uma falha durante a investigação. A afirmação permanece Não verificada "
+                "e será tentada novamente. " + str(exc)[:250],
+                "Não verificada", "Baixa",
+            )
+            return "failed"
+
+    # Pesquisa concorrente moderada reduz o tempo total sem sobrecarregar a API ou o SQLite.
+    workers = min(3, max(1, len(pending_claims)))
+    if pending_claims:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = [executor.submit(investigate_safely, claim) for claim in pending_claims]
+            for future in as_completed(futures):
+                outcome = future.result()
+                if outcome == "researched":
+                    researched += 1
+                elif outcome == "failed":
+                    failed += 1
+                elif outcome == "empty":
+                    empty += 1
+                elif outcome == "opinion":
+                    opinions += 1
 
     return {
         "status": "completed",
