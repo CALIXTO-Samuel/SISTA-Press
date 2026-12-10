@@ -142,3 +142,32 @@
 .background-job-row strong{color:#dce7eb;font-weight:650}
 .background-job-row span:last-child{overflow-wrap:anywhere}
 .background-job-row .dot{flex:0 0 7px}
+
+
+/* Histórico editorial */
+.revision-history{margin-top:1rem}
+.revision-list{display:grid;gap:.55rem}
+.revision-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem;border:1px solid var(--border,#263640);border-radius:10px}
+.revision-row>div{display:grid;gap:.25rem;min-width:0}
+.revision-row strong{font-size:.82rem}
+.revision-row small{color:var(--muted,#8b9aa4);font-size:.72rem}
+.button-row{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+
+/* Exportação por impressão: o navegador permite salvar a página atual em PDF. */
+@media print{
+  @page{size:A4;margin:16mm}
+  html,body,#root{background:#fff!important;color:#111!important;width:100%!important;min-width:0!important}
+  .app-shell{display:block!important;min-height:0!important;background:#fff!important}
+  .sidebar,.topbar,.background-jobs-panel,.nav-group,.connection,.version,
+  button,.form-footer,.recording-consent,.recording-controls,.upload-zone input,
+  .autosave,.draft-pill,.dashboard-integrations,.editorial-disclaimer{display:none!important}
+  .main-area{display:block!important;margin:0!important;padding:0!important;width:100%!important}
+  .content{display:block!important;width:100%!important;max-width:none!important;padding:0!important;margin:0!important}
+  .form-section,.consolidated-preview,.dashboard-panel,.edition-context-panel{background:#fff!important;color:#111!important;border:0!important;box-shadow:none!important;break-inside:avoid}
+  h1,h2,h3,h4,strong,p,span,dt,dd,li,time,blockquote{color:#111!important}
+  input,textarea,select{color:#111!important;background:#fff!important;border:0!important;box-shadow:none!important;padding-left:0!important}
+  a{color:#111!important;text-decoration:underline!important}
+  .claim-status,.evidence-relation{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .consolidated-preview{font-size:10.5pt!important;line-height:1.55!important}
+  .revision-history{display:none!important}
+}
