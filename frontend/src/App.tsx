@@ -331,12 +331,11 @@ function App() {
       }
       const data = completed.result;
       setTranscription(data);
-      setTranscriptionError("Transcrição salva. Análise e pesquisa iniciadas em segundo plano; você já pode adicionar outro áudio.");
-      const investigationResponse = await fetch(`${API}/api/sessions/${currentSession.id}/investigate`, { method: "POST" });
-      if (!investigationResponse.ok) {
-        const investigationError = await investigationResponse.json();
-        throw new Error("Transcrição salva, mas não foi possível iniciar a investigação: " + (investigationError.detail || "verifique a conexão e a configuração."));
-      }
+      setTranscriptionError(
+        data.investigation_job_id
+          ? "Transcrição salva. Análise e investigação foram enfileiradas automaticamente no servidor; você pode mudar de aba ou atualizar a página."
+          : "Transcrição salva. A investigação automática não foi iniciada; confira a configuração da Groq."
+      );
       await loadSession(currentSession.id);
       await refreshSessions();
     } catch (error) {
@@ -1087,13 +1086,8 @@ function ManualTranscriptionForm({sessionId,groqConfigured,onSaved}:{sessionId:s
       if(!response.ok)throw new Error(data.detail||"Não foi possível salvar a transcrição.");
       setText("");
       let notice="Transcrição manual salva no SQLite. O texto original foi preservado.";
-      if(groqConfigured) {
-        const investigation=await fetch(API+"/api/sessions/"+sessionId+"/investigate",{method:"POST"});
-        if(investigation.ok) notice+=" A análise e a investigação foram iniciadas em segundo plano.";
-        else {
-          const detail=await investigation.json();
-          notice+=" O texto foi salvo, mas a investigação automática não iniciou: "+(detail.detail||"verifique a configuração da Groq.");
-        }
+      if(data.investigation_job_id) {
+        notice+=" A análise e a investigação foram enfileiradas automaticamente no servidor.";
       } else {
         notice+=" A análise automática ficará disponível quando a Groq estiver configurada.";
       }
