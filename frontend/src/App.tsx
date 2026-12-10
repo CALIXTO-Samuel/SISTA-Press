@@ -643,13 +643,18 @@ function stripMarkdown(source:string) {
 
 
 function renderInlineMarkdown(text:string, prefix:string):ReactNode[] {
-  const pattern=/\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_|\x60[^\x60]+\x60|\[[^\]]+\]\(https?:\/\/[^)\s]+\)/g;
+  const pattern=/\[\[STATUS:(?:Confirmada|Contradita|Divergente|Não verificada|Opinião)\]\]|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_|\x60[^\x60]+\x60|\[[^\]]+\]\(https?:\/\/[^)\s]+\)/g;
   const nodes:ReactNode[]=[];
   let cursor=0, match:RegExpExecArray|null, index=0;
   while((match=pattern.exec(text))!==null) {
     if(match.index>cursor) nodes.push(text.slice(cursor,match.index));
     const token=match[0], key=prefix+"-"+index++;
-    if(token.startsWith("**")) nodes.push(<strong key={key}>{token.slice(2,-2)}</strong>);
+    if(token.startsWith("[[STATUS:")) {
+      const label=token.slice(9,-2);
+      const css=label==="Confirmada"?"confirmed":label==="Contradita"?"contradicted":label==="Divergente"?"divergent":label==="Opinião"?"opinion":"unverified";
+      nodes.push(<span key={key} className={"claim-status "+css}>{label}</span>);
+    }
+    else if(token.startsWith("**")) nodes.push(<strong key={key}>{token.slice(2,-2)}</strong>);
     else if(token.startsWith("__")) nodes.push(<strong key={key}>{token.slice(2,-2)}</strong>);
     else if(token.startsWith("~~")) nodes.push(<del key={key}>{token.slice(2,-2)}</del>);
     else if(token.startsWith("*")||token.startsWith("_")) nodes.push(<em key={key}>{token.slice(1,-1)}</em>);
@@ -758,7 +763,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
       {argumentsFound.length===0
         ?<Empty text="Nenhum argumento foi identificado nas análises de áudio desta sessão. Quando houver transcrições, a IA fará essa identificação automaticamente."/>
         :<div className="transcript-history">{argumentsFound.map(a=><article className="form-section claim-card" key={a.key}>
-          <div className="claim-card-head"><span className="claim-status unverified">Argumento identificado</span><span>{a.filename}</span></div>
+          <div className="claim-card-head"><span className="claim-status neutral">Argumento identificado</span><span>{a.filename}</span></div>
           <h3>{a.argument}</h3>
           {a.observation&&<p className="claim-detail">{a.observation}</p>}
           {a.segments.length>0&&<div className="claim-meta"><span>Segmentos: {a.segments.join(", ")}</span></div>}
@@ -783,7 +788,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
       {evidence.length===0
         ?<Empty text="A biblioteca será preenchida automaticamente conforme a IA pesquisar as afirmações identificadas nos áudios."/>
         :<div className="transcript-history">{evidence.map(e=><article className="form-section evidence-card" key={e.id}>
-          <div className="evidence-head"><div><h3>{e.title}</h3><p>{[e.institution,e.author,e.publication_date].filter(Boolean).join(" · ")||"Dados bibliográficos incompletos"}</p></div><span className={"evidence-relation "+(e.relation==="A favor"?"supports":e.relation==="Contrária"?"opposes":"context")}>{e.relation}</span></div>
+          <div className="evidence-head"><div><h3>{e.title}</h3><p>{[e.institution,e.author,e.publication_date].filter(Boolean).join(" · ")||"Dados bibliográficos incompletos"}</p></div><div className="evidence-badges">{e.claim_id&&claims.find(c=>c.id===e.claim_id)&&<span className={"claim-status "+statusClass(claims.find(c=>c.id===e.claim_id)!.status)}>{claims.find(c=>c.id===e.claim_id)!.status}</span>}<span className={"evidence-relation "+(e.relation==="A favor"?"supports":e.relation==="Contrária"?"opposes":"context")}>{e.relation}</span></div></div>
           {e.url&&<a className="source-link" href={e.url} target="_blank" rel="noreferrer noopener">{e.url}</a>}
           {e.excerpt&&<blockquote className="claim-quote">{e.excerpt}</blockquote>}
           <div className="claim-meta">{e.page_section&&<span>{e.page_section}</span>}{e.accessed_at&&<span>Consultada em {e.accessed_at}</span>}{e.claim_id&&<span>Afirmação: {claims.find(c=>c.id===e.claim_id)?.normalized_claim||"Vínculo não disponível"}</span>}</div>
