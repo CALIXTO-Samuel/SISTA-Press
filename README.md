@@ -545,7 +545,9 @@ A versão em desenvolvimento já possui um coordenador compartilhado para chamad
 - Reserva de consumo em uma janela móvel de 60 segundos, com limite de segurança configurável.
 - Retentativas configuráveis, com leitura do tempo de espera informado pela API, inclusive esperas superiores a um minuto.
 - Rejeição local e explícita de uma chamada estimada acima do orçamento seguro, antes de consumir a API.
-- Consolidação em pacotes menores, incluindo transcrições, argumentos, anotações, afirmações e evidências sem os antigos limites fixos de quantidade.
+- Consolidação em pacotes menores, incluindo transcrições, segmentos temporizados, argumentos, perguntas para a comitiva, anotações, afirmações e evidências sem os antigos limites fixos de quantidade.
+- Checkpoints de análise salvos no SQLite após cada bloco concluído; blocos concluídos são reaproveitados quando a análise é retomada.
+- Retomada automática de análises incompletas na abertura do aplicativo, quando a Groq está configurada.
 - Correção da extração de afirmações de anotações, que referenciava uma variável inexistente.
 - Alinhamento do endpoint `/api/config` com a versão 0.18.0.
 
@@ -562,9 +564,8 @@ A estimativa de tokens é deliberadamente conservadora e não substitui a mediç
 
 ### O que ainda precisa ser concluído e validado
 
-- Persistir jobs e checkpoints no SQLite para retomar tarefas após reinicialização do backend.
+- Persistir no SQLite o estado geral dos jobs de pesquisa, checagem e geração de relatório; os checkpoints por bloco da análise de transcrição já são persistidos e retomados.
 - Testar a estimativa e a fila com os limites reais da conta Groq e gravações longas.
-- Tratar respostas truncadas ou JSON incompleto com divisão adaptativa do bloco, em vez de apenas encerrar a etapa com erro.
 - Melhorar o acompanhamento de progresso por bloco, afirmação e fonte na interface.
 - Validar a cobertura do relatório gerado e a diversidade real das fontes em casos complexos.
 
@@ -863,6 +864,7 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Divisão adaptativa de blocos de análise quando a resposta vem truncada, com JSON incompleto ou quando o pacote excede o orçamento estimado.
 - Consolidação hierárquica em pacotes menores, preservando todas as transcrições, argumentos, anotações, afirmações e evidências recebidas.
 - Remoção dos antigos limites fixos de quantidade de registros na consolidação e no relatório geral.
+- Checkpoints por bloco no SQLite e retomada de análises interrompidas após reiniciar o aplicativo.
 - Correção da extração de afirmações de anotações, que referenciava uma variável inexistente.
 - Configuração do limitador documentada em .env.example.
 - Correção do endpoint público de configuração para anunciar a mesma versão da aplicação.
