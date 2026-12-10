@@ -3,8 +3,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from threading import Lock
-from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
 from typing import Any, Literal
 
 from dotenv import load_dotenv
