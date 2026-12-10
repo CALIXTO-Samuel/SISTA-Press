@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+from typing import Any, Callable
+from uuid import uuid4
+
+from . import database
+
+_executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="sista-jobs")
+_lock = Lock()
+
+
+def initialize() -> None:
+    with database.connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS background_jobs (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                session_id TEXT,
+                status TEXT NOT NULL,
+                progress INTEGER NOT NULL DEFAULT 0,
+                stage TEXT NOT NULL DEFAULT '',
+                result_json TEXT,
+                error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                finished_at TEXT
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_background_jobs_status ON background_jobs(status, created_at)")
+        # A process restart cannot safely resume a request to an external AI provider.
+        # Preserve its record and make the interruption explicit instead of duplicating cost.
+        db.execute("""
+            UPDATE background_jobs
+            SET status='interrupted',
+                error='O servidor foi reiniciado antes da conclusão. Confira os registros e inicie novamente se necessário.',
+                finished_at=?
+            WHERE status IN ('queued','running')
+        """, (database.now(),))
+
+
+def _update(job_id: str, **values: Any) -> None:
+    allowed = {"status", "progress", "stage", "result_json", "error", "started_at", "finished_at"}
+    fields = [(key, value) for key, value in values.items() if key in allowed]
+    if not fields:
+        return
+    assignments = ", ".join(f"{key}=?" for key, _ in fields)
+    with database.connect() as db:
+        db.execute(f"UPDATE background_jobs SET {assignments} WHERE id=?",
+                   [value for _, value in fields] + [job_id])
+
+
+def _run(job_id: str, work: Callable[[], Any]) -> None:
+    _update(job_id, status="running", stage="Processando", started_at=database.now(), progress=5)
+    try:
+        result = work()
+        _update(job_id, status="completed", stage="Concluído", progress=100,
+                result_json=json.dumps(result, ensure_ascii=False, default=str),
+                error="", finished_at=database.now())
+    except Exception as exc:
+        _update(job_id, status="failed", stage="Falha no processamento",
+                error=(str(exc).strip() or "Falha inesperada.")[:1200],
+                finished_at=database.now())
+
+
+def submit(kind: str, session_id: str | None, work: Callable[[], Any]) -> dict[str, Any]:
+    job_id = str(uuid4())
+    with _lock:
+        with database.connect() as db:
+            db.execute("""
+                INSERT INTO background_jobs
+                (id,kind,session_id,status,progress,stage,created_at)
+                VALUES(?,?,?,'queued',0,'Na fila',?)
+            """, (job_id, kind, session_id, database.now()))
+        _executor.submit(_run, job_id, work)
+    return get(job_id) or {"job_id": job_id, "status": "queued"}
+
+
+def _row(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    raw = item.pop("result_json", None)
+    try:
+        item["result"] = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        item["result"] = None
+        item["status"] = "failed"
+        item["error"] = "O resultado armazenado não pôde ser interpretado."
+    item["job_id"] = item.pop("id")
+    return item
+
+
+def get(job_id: str) -> dict[str, Any] | None:
+    with database.connect() as db:
+        row = db.execute("SELECT * FROM background_jobs WHERE id=?", (job_id,)).fetchone()
+    return _row(row) if row else None
+
+
+def list_jobs(limit: int = 30) -> list[dict[str, Any]]:
+    with database.connect() as db:
+        rows = db.execute(
+            "SELECT * FROM background_jobs ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(limit, 100)),)
+        ).fetchall()
+    return [_row(row) for row in rows]
