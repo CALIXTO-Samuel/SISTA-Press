@@ -60,6 +60,8 @@ function App() {
   const [recordingReady, setRecordingReady] = useState(false);
   const [deletingAudioId, setDeletingAudioId] = useState("");
   const [audioDeleteError, setAudioDeleteError] = useState("");
+  const [deletingSessionId, setDeletingSessionId] = useState("");
+  const [sessionDeleteError, setSessionDeleteError] = useState("");
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -137,6 +139,29 @@ function App() {
     await loadSession(created.id);
     setTab("sessions");
     setSessionTitle("Nova cobertura");
+  }
+
+  async function deleteSession(sessionId: string, title: string) {
+    const confirmed = window.confirm(
+      `Excluir a seção “${title}”? Todos os áudios armazenados no SISTA Press, transcrições, análises, anotações, afirmações, evidências e informações do relatório desta seção serão apagados. Arquivos que você baixou separadamente no Mac não serão removidos. Esta ação não pode ser desfeita.`
+    );
+    if (!confirmed) return;
+    setDeletingSessionId(sessionId);
+    setSessionDeleteError("");
+    try {
+      const response = await fetch(`${API}/api/sessions/${sessionId}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Não foi possível excluir a seção.");
+      const remaining = await refreshSessions();
+      if (currentSession?.id === sessionId) {
+        if (remaining[0]) await loadSession(remaining[0].id);
+        else { setCurrentSession(null); setReport(emptyReport); }
+      }
+    } catch (error) {
+      setSessionDeleteError(error instanceof Error ? error.message : "Erro ao excluir a seção.");
+    } finally {
+      setDeletingSessionId("");
+    }
   }
 
   async function startRecording() {
@@ -256,7 +281,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão 0.9.0 · SQLite local</div>
+          <div className="version">Versão 0.10.0 · SQLite local</div>
         </div>
       </aside>
       <main className="main-area">
@@ -278,7 +303,15 @@ function App() {
             <div className="welcome-row"><div><h2>Gerenciar sessões</h2><p>Cada sessão mantém seu próprio relatório e suas transcrições.</p></div><span className="autosave">{sessions.length} sessão(ões)</span></div>
             <div className="form-section"><div className="form-section-title"><FolderOpen size={18}/><div><h3>Criar sessão</h3><p>Separe cada comissão, tribunal ou cobertura.</p></div></div><div className="form-grid"><Field label="Nome da sessão" value={sessionTitle} onChange={setSessionTitle}/><Field label="Evento" value={sessionEvent} onChange={setSessionEvent}/></div><div className="form-footer session-create-footer"><span>O registro será salvo no SQLite local.</span><button className="secondary-button" onClick={createSession}>Criar sessão</button></div></div>
             <div className="section-heading"><h3>Suas sessões</h3></div>
-            <div className="session-list">{sessions.map(session=><button key={session.id} className={currentSession?.id===session.id?"session-card selected":"session-card"} onClick={async()=>{await loadSession(session.id);setTab("report");}}><div><strong>{session.title}</strong><span>{session.event || "Evento não informado"}</span><small>Atualizada em {new Date(session.updated_at).toLocaleString("pt-BR")}</small></div><span className="session-count">{session.transcription_count ?? 0} áudio(s) transcrito(s)</span></button>)}</div>
+            {sessionDeleteError && <p className="error-message">{sessionDeleteError}</p>}
+            <div className="session-list">{sessions.map(session=><div key={session.id} style={{display:"flex",gap:".6rem",alignItems:"stretch",marginBottom:".65rem"}}>
+              <button className={currentSession?.id===session.id?"session-card selected":"session-card"} style={{flex:1}} onClick={async()=>{await loadSession(session.id);setTab("report");}}>
+                <div><strong>{session.title}</strong><span>{session.event || "Evento não informado"}</span><small>Atualizada em {new Date(session.updated_at).toLocaleString("pt-BR")}</small></div>
+                <span className="session-count">{session.transcription_count ?? 0} áudio(s) transcrito(s)</span>
+              </button>
+              <button className="danger-button" disabled={deletingSessionId!==""} onClick={()=>deleteSession(session.id,session.title)}>{deletingSessionId===session.id?"Excluindo…":"Excluir seção"}</button>
+            </div>)}
+            {sessions.length===0 && <Empty text="Nenhuma seção cadastrada. Crie uma nova sessão para começar."/>}</div>
           </section>}
           {tab === "audio" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação e associe o resultado à sessão selecionada.</p></div><span className="draft-pill">TRANSCRIÇÃO POR ARQUIVO</span></div>
