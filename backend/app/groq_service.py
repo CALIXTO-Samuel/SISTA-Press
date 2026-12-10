@@ -341,7 +341,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         "limitacoes": [str(x)[:500] for x in merge_list("limitacoes")],
         "model": model,
         "analysis_version": 4,
-        "analysis_chunks": len(chunks),
+        "analysis_chunks": len(chunk_results),
         "analysis_complete": True,
         "disclaimer": "Análise editorial automática. Não substitui apuração, pesquisa de fontes ou revisão humana.",
     }
@@ -453,6 +453,29 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
             "temas": analysis.get("temas") or [],
             "limitacoes": analysis.get("limitacoes") or [],
         })
+        for segment_number, segment in enumerate(item.get("segments") or [], start=1):
+            units.append({
+                "tipo": "segmento_com_referencia_temporal",
+                "arquivo": filename,
+                "segmento": segment_number,
+                "inicio": segment.get("start"),
+                "fim": segment.get("end"),
+                "texto_literal": str(segment.get("text") or ""),
+            })
+        for question_number, question in enumerate(analysis.get("perguntas_comitiva") or [], start=1):
+            units.append({
+                "tipo": "pergunta_para_a_comitiva",
+                "arquivo": filename,
+                "numero": question_number,
+                "dados": question,
+            })
+        for point_number, point in enumerate(analysis.get("pontos_editoriais") or [], start=1):
+            units.append({
+                "tipo": "ponto_editorial",
+                "arquivo": filename,
+                "numero": point_number,
+                "conteudo": point,
+            })
         # A transcrição original também entra no relatório em partes literais.
         raw_text = str(item.get("text") or "")
         for offset in range(0, len(raw_text), 3500):
