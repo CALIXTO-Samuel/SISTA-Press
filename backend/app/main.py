@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from . import database
 from .groq_service import analyze_note, analyze_transcription, create_consolidated_text, create_overall_consolidated_text, transcribe_audio
 from .research_service import investigate_session
+from .edition_context import EDITION_CONTEXT
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -144,9 +145,10 @@ def health() -> HealthResponse:
 
 
 @app.get("/api/config")
-def public_config() -> dict[str, str | bool]:
+def public_config() -> dict[str, Any]:
     return {"app_name": "SISTA Press", "version": "0.18.0",
-            "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
+            "groq_configured": bool(os.getenv("GROQ_API_KEY")),
+            "edition": EDITION_CONTEXT}
 
 
 @app.get("/api/sessions")
