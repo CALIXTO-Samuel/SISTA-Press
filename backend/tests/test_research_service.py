@@ -422,6 +422,35 @@ class ResearchServiceTests(unittest.TestCase):
                     messages=[{"role": "user", "content": "x" * 5000}],
                 )
 
+
+    def test_long_429_wait_renews_the_token_reservation(self):
+        clock = {"now": 100.0}
+        def monotonic():
+            return clock["now"]
+        def sleep(seconds):
+            clock["now"] += seconds
+        calls = {"count": 0}
+        response = SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))
+        ])
+        class FakeCompletions:
+            def create(self, **kwargs):
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    raise RuntimeError("429 rate limit; try again in 61s")
+                return response
+        client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+        with patch.object(groq_runtime.time, "monotonic", side_effect=monotonic), \\
+             patch.object(groq_runtime.time, "sleep", side_effect=sleep):
+            result = groq_runtime.groq_chat_completion(
+                client, model="test", max_tokens=300,
+                messages=[{"role": "user", "content": "texto curto"}],
+            )
+        self.assertEqual(result, response)
+        self.assertEqual(calls["count"], 2)
+        self.assertEqual(len(groq_runtime._RESERVATIONS), 1)
+        self.assertGreaterEqual(groq_runtime._RESERVATIONS[-1][0], 161.0)
+
     def test_retry_parser_respects_waits_longer_than_one_minute(self):
         delay = groq_runtime._retry_after_seconds(
             RuntimeError("rate limit; try again in 1m2.5s"), 0
