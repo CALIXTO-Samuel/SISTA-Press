@@ -110,6 +110,7 @@ def groq_chat_completion(client: Any, **kwargs: Any) -> Any:
     # requisições simultâneas usando filas independentes.
     with _LOCK:
         _reserve_budget(estimated_tokens, safe_budget, interval)
+        reservation_at = _RESERVATIONS[-1][0]
         for attempt in range(attempts):
             try:
                 response = client.chat.completions.create(**kwargs)
@@ -136,6 +137,11 @@ def groq_chat_completion(client: Any, **kwargs: Any) -> Any:
                     raise
                 wait_seconds = _retry_after_seconds(exc, attempt)
                 time.sleep(wait_seconds)
+                # Se a espera atravessar a janela móvel, reservar novamente o TPM
+                # antes da próxima tentativa para não liberar consumo recém-feito.
+                if time.monotonic() - reservation_at >= 60.0:
+                    _reserve_budget(estimated_tokens, safe_budget, interval)
+                    reservation_at = _RESERVATIONS[-1][0]
         raise RuntimeError("A Groq não concluiu a chamada após as tentativas configuradas.")
 
 
