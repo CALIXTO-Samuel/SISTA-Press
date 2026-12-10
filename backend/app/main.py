@@ -22,7 +22,7 @@ load_dotenv(ROOT / ".env")
 
 app = FastAPI(
     title="SISTA Press API",
-    version="0.14.0",
+    version="0.15.0",
     description="API local para apoio à cobertura jornalística.",
 )
 
@@ -127,6 +127,11 @@ class EvidencePayload(BaseModel):
     notes: str = Field(default="", max_length=5000)
 
 
+class ManualTranscriptionPayload(BaseModel):
+    filename: str = Field(default="Transcrição manual", max_length=180)
+    text: str = Field(min_length=3, max_length=100000)
+
+
 @app.on_event("startup")
 def startup() -> None:
     database.initialize()
@@ -140,7 +145,7 @@ def health() -> HealthResponse:
 
 @app.get("/api/config")
 def public_config() -> dict[str, str | bool]:
-    return {"app_name": "SISTA Press", "version": "0.14.0",
+    return {"app_name": "SISTA Press", "version": "0.15.0",
             "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
 
@@ -235,6 +240,45 @@ async def transcription_file(
             database.delete_transcription(session_id, saved["id"])
             raise HTTPException(status_code=404, detail="Sessão ou transcrição não encontrada.")
         result["saved_audio_id"] = audio_record["id"]
+    return result
+
+
+@app.post("/api/sessions/{session_id}/transcriptions/manual")
+def sessions_save_manual_transcription(
+    session_id: str, payload: ManualTranscriptionPayload
+) -> dict[str, Any]:
+    """Salva uma transcrição fornecida em texto, sem exigir arquivo de áudio ou Groq."""
+    original_text = payload.text.strip()
+    if len(original_text) < 3:
+        raise HTTPException(status_code=422, detail="A transcrição precisa ter pelo menos três caracteres.")
+
+    # Cada linha não vazia vira uma unidade de referência. Rótulos explícitos
+    # como "Moderador:" e "Debatedor a favor 1:" permanecem no texto literal.
+    segments = [
+        {"start": None, "end": None, "text": line.strip()}
+        for line in original_text.splitlines()
+        if line.strip()
+    ]
+    if not segments:
+        segments = [{"start": None, "end": None, "text": original_text}]
+
+    filename = payload.filename.strip() or "Transcrição manual"
+    if not filename.lower().endswith(".txt"):
+        filename += ".txt"
+    result = database.save_transcription(
+        session_id,
+        filename,
+        {
+            "model": "Texto fornecido manualmente",
+            "language": "pt",
+            "duration": None,
+            "text": original_text,
+            "segments": segments,
+        },
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    result["source"] = "manual"
     return result
 
 
