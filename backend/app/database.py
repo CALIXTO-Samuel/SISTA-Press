@@ -53,6 +53,7 @@ def initialize() -> None:
             duration REAL,
             text TEXT NOT NULL,
             segments_json TEXT NOT NULL DEFAULT '[]',
+            processing_json TEXT NOT NULL DEFAULT '{}',
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_transcriptions_session
@@ -141,6 +142,9 @@ def initialize() -> None:
             ON editorial_revisions(session_id, created_at);
         """)
         # Lightweight migrations for databases created by earlier SISTA Press versions.
+        transcription_columns = {row["name"] for row in db.execute("PRAGMA table_info(transcriptions)").fetchall()}
+        if "processing_json" not in transcription_columns:
+            db.execute("ALTER TABLE transcriptions ADD COLUMN processing_json TEXT NOT NULL DEFAULT '{}'")
         claim_columns = {row["name"] for row in db.execute("PRAGMA table_info(claims)").fetchall()}
         migrations = {
             "source_note_id": "ALTER TABLE claims ADD COLUMN source_note_id TEXT REFERENCES notes(id) ON DELETE SET NULL",
@@ -217,6 +221,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     for item in transcripts:
         transcript = dict(item)
         transcript["segments"] = json.loads(transcript.pop("segments_json") or "[]")
+        transcript["processing"] = json.loads(transcript.pop("processing_json", "{}") or "{}")
         analysis_row = db.execute(
             "SELECT * FROM transcription_analyses WHERE transcription_id=?",
             (transcript["id"],),
@@ -270,19 +275,20 @@ def save_transcription(session_id: str, filename: str, data: dict[str, Any]) -> 
             return None
         db.execute("""
             INSERT INTO transcriptions
-            (id,session_id,filename,model,language,duration,text,segments_json,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?)
+            (id,session_id,filename,model,language,duration,text,segments_json,processing_json,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)
         """, (
             transcript_id, session_id, filename, data.get("model", ""),
             data.get("language", "pt"), data.get("duration"),
             data.get("text", ""),
-            json.dumps(data.get("segments", []), ensure_ascii=False), timestamp,
+            json.dumps(data.get("segments", []), ensure_ascii=False),
+            json.dumps(data.get("processing", {}), ensure_ascii=False), timestamp,
         ))
         _invalidate_consolidated_text(db, session_id)
     return {"id": transcript_id, "session_id": session_id, "filename": filename,
             "model": data.get("model", ""), "language": data.get("language", "pt"),
             "duration": data.get("duration"), "text": data.get("text", ""),
-            "segments": data.get("segments", []), "created_at": timestamp}
+            "segments": data.get("segments", []), "processing": data.get("processing", {}), "created_at": timestamp}
 
 
 def _audio_directory() -> Path:
