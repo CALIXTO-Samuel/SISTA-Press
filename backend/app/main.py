@@ -355,8 +355,11 @@ def sessions_consolidate(session_id: str) -> dict[str, Any]:
     if session is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
     notes = database.list_notes(session_id) or []
+    report_payload = dict(session.get("report") or {})
+    report_payload["afirmacoes_investigadas"] = database.list_claims(session_id) or []
+    report_payload["fontes_evidencia"] = database.list_evidence(session_id) or []
     try:
-        content = create_consolidated_text(session["report"], session["transcriptions"], notes)
+        content = create_consolidated_text(report_payload, session["transcriptions"], notes)
     except Exception as exc:
         raise HTTPException(status_code=502, detail="Não foi possível gerar o texto consolidado. Os registros originais foram preservados.") from exc
     database.save_consolidated_text(session_id, content)
