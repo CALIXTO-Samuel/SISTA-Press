@@ -16,7 +16,7 @@ class EditionContextTests(unittest.TestCase):
         prompt = edition_prompt_context()
         self.assertIn("DEPENDÊNCIA", prompt)
         self.assertIn("21, 22 e 23 de maio de 2027", prompt)
-        self.assertIn("não force uma relação com o tema", prompt)
+        self.assertIn("Não force uma relação com o tema", prompt)
         self.assertIn("plural, independente e baseada em evidências", prompt)
 
     def test_context_is_merged_into_system_message_without_changing_user_content(self):
