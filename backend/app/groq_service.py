@@ -19,7 +19,7 @@ def transcribe_audio(
     if not api_key:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
 
-    client = Groq(api_key=api_key)
+    client = Groq(api_key=api_key, timeout=300.0, max_retries=1)
     model = os.getenv("GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo")
 
     result = client.audio.transcriptions.create(
@@ -56,11 +56,9 @@ def analyze_note(content: str, category: str) -> dict[str, Any]:
     if not api_key:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
 
-    client = Groq(api_key=api_key)
-    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-120b")
+    client = Groq(api_key=api_key, timeout=90.0, max_retries=1)
+    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
     # Compatibilidade com instalações locais que ainda usam o modelo aposentado.
-    if model == "llama-3.3-70b-versatile":
-        model = "openai/gpt-oss-120b"
     response = client.chat.completions.create(
         model=model,
         temperature=0.2,
@@ -130,10 +128,8 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
     if not api_key:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
 
-    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-120b")
-    if model == "llama-3.3-70b-versatile":
-        model = "openai/gpt-oss-120b"
-    client = Groq(api_key=api_key)
+    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
+    client = Groq(api_key=api_key, timeout=90.0, max_retries=1)
     compact_segments = [
         {"index": index, "start": item.get("start"), "end": item.get("end"), "text": item.get("text", "")}
         for index, item in enumerate(segments[:500])
@@ -339,9 +335,7 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
-    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-120b")
-    if model == "llama-3.3-70b-versatile":
-        model = "openai/gpt-oss-120b"
+    model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
     transcript_items = []
     for item in transcriptions[:30]:
         transcript_items.append({
@@ -354,7 +348,7 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
         "texto_original": str(item.get("content", ""))[:5000],
         "analise_ia": item.get("ai_analysis", {}),
     } for item in notes[:100]]
-    client = Groq(api_key=api_key)
+    client = Groq(api_key=api_key, timeout=90.0, max_retries=1)
     response = client.chat.completions.create(
         model=model,
         temperature=0.2,
