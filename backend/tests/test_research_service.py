@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app import database, groq_service, research_service
+from app import database, groq_runtime, groq_service, research_service
 
 
 class ResearchServiceTests(unittest.TestCase):
@@ -23,8 +23,13 @@ class ResearchServiceTests(unittest.TestCase):
         self.env_patch = patch.dict(os.environ, {
             "DATABASE_URL": database_url,
             "GROQ_API_KEY": "test-key",
+            "SISTA_GROQ_TPM_LIMIT": "8000",
+            "SISTA_GROQ_TPM_SAFETY_FACTOR": "0.72",
+            "SISTA_GROQ_MIN_INTERVAL_SECONDS": "0",
+            "SISTA_GROQ_MAX_ATTEMPTS": "3",
         })
         self.env_patch.start()
+        groq_runtime.reset_limiter_for_tests()
         database.initialize()
 
     def tearDown(self):
@@ -381,6 +386,101 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertEqual(len(evidence), 0)
 
 
+
+    def test_note_claim_extraction_runs_without_undefined_source_list(self):
+        payload = {"afirmacoes": [{
+            "citacao_exata": "A escola recebeu novos computadores.",
+            "afirmacao": "A escola recebeu novos computadores.",
+            "verificavel": True,
+            "motivo": "Relato factual que pode ser conferido.",
+            "pessoa_ou_fonte": "Anotação",
+        }]}
+        response = SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False)))
+        ])
+        fake_client = SimpleNamespace(chat=SimpleNamespace(
+            completions=SimpleNamespace(create=lambda **kwargs: response)
+        ))
+        with patch.object(research_service, "_groq_client", return_value=(fake_client, "test-model")):
+            result = research_service._extract_note_claims_from_text(
+                "A escola recebeu novos computadores.", "relato"
+            )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["normalized_claim"], "A escola recebeu novos computadores.")
+
+    def test_global_groq_budget_rejects_oversized_request_before_api_call(self):
+        fake = SimpleNamespace(chat=SimpleNamespace(
+            completions=SimpleNamespace(create=lambda **kwargs: self.fail("API não deveria ser chamada"))
+        ))
+        with patch.dict(os.environ, {
+            "SISTA_GROQ_TPM_LIMIT": "1000",
+            "SISTA_GROQ_TPM_SAFETY_FACTOR": "0.72",
+        }):
+            with self.assertRaises(groq_runtime.GroqRequestTooLarge):
+                groq_runtime.groq_chat_completion(
+                    fake, model="test", max_tokens=300,
+                    messages=[{"role": "user", "content": "x" * 5000}],
+                )
+
+    def test_retry_parser_respects_waits_longer_than_one_minute(self):
+        delay = groq_runtime._retry_after_seconds(
+            RuntimeError("rate limit; try again in 1m2.5s"), 0
+        )
+        self.assertAlmostEqual(delay, 62.5, places=1)
+
+    def test_consolidation_sends_all_records_instead_of_fixed_item_caps(self):
+        calls = []
+        class FakeCompletions:
+            def create(self, **kwargs):
+                calls.append(kwargs)
+                return SimpleNamespace(choices=[
+                    SimpleNamespace(message=SimpleNamespace(content="Parte editorial processada."))
+                ])
+        fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+        claims = [{
+            "id": f"claim-{index}",
+            "normalized_claim": f"Afirmação factual número {index} sobre a cobertura.",
+            "status": "Não verificada",
+            "research_status": "Pendente",
+        } for index in range(65)]
+        evidence = [{
+            "id": f"evidence-{index}",
+            "claim_id": f"claim-{index % 65}",
+            "title": f"Fonte {index}",
+            "url": f"https://example.org/{index}",
+            "excerpt": "",
+            "relation": "Contexto",
+        } for index in range(85)]
+        transcription = {
+            "filename": "fala longa.mp3",
+            "text": "Trecho original completo da fala.",
+            "analysis": {"analysis": {
+                "resumo": "Resumo.",
+                "argumentos": [{
+                    "argumento": f"Argumento {index}",
+                    "classificacao": "Forte",
+                    "justificativa_classificacao": "Justificativa.",
+                } for index in range(14)],
+            }},
+        }
+        notes = [{"category": "observacao", "content": f"Anotação {index}"} for index in range(35)]
+        with patch.object(groq_service, "Groq", return_value=fake_client):
+            output = groq_service.create_consolidated_text(
+                {"afirmacoes_investigadas": claims, "fontes_evidencia": evidence},
+                [transcription], notes
+            )
+        sent = "\n".join(
+            str(message.get("content") or "")
+            for call in calls
+            for message in call.get("messages", [])
+        )
+        self.assertGreater(len(calls), 1)
+        self.assertIn("Afirmação factual número 64", sent)
+        self.assertIn("Fonte 84", sent)
+        self.assertIn("Argumento 13", sent)
+        self.assertIn("Anotação 34", sent)
+        self.assertIn("Parte editorial processada.", output)
+
     def test_rate_limit_retry_waits_and_retries(self):
         calls = {"count": 0}
         response = SimpleNamespace(choices=[
@@ -432,7 +532,7 @@ class ResearchServiceTests(unittest.TestCase):
 
         fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
         segments = [
-            {"start": index * 10, "end": (index + 1) * 10, "text": f"Segmento {index}. " + ("conteúdo " * 1100)}
+            {"start": index * 10, "end": (index + 1) * 10, "text": f"Segmento {index}. " + ("conteúdo " * 700)}
             for index in range(3)
         ]
         with patch.object(groq_service, "Groq", return_value=fake_client):
