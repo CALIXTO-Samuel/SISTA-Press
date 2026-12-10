@@ -4,7 +4,7 @@ import {
   LayoutDashboard, ListChecks, MessageSquareText, Mic, Search, Settings2, ShieldCheck, StickyNote,
 } from "lucide-react";
 
-type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "consolidated" | "factcheck" | "sources" | "report" | "notes";
+type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
 type Segment = { start: number | null; end: number | null; text: string };
 type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
@@ -26,7 +26,8 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "audio", label: "Áudio", icon: Mic },
   { id: "transcript", label: "Transcrição literal", icon: AudioLines },
   { id: "analysis", label: "Análise da IA", icon: MessageSquareText },
-  { id: "consolidated", label: "Texto consolidado", icon: FileText },
+  { id: "consolidated", label: "Texto da seção", icon: FileText },
+  { id: "overall", label: "Relatório geral", icon: FileText },
   { id: "factcheck", label: "Afirmações e argumentos", icon: ShieldCheck },
   { id: "sources", label: "Biblioteca de evidências", icon: BookOpen },
   { id: "report", label: "Informações do relatório", icon: FileText },
@@ -34,7 +35,7 @@ const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
 ];
 const statusLabels: Record<Tab, string> = {
   overview: "Visão geral", sessions: "Sessões", audio: "Captação e gravações",
-  transcript: "Registro literal das falas", analysis: "Interpretação e organização", consolidated: "Texto editorial consolidado",
+  transcript: "Registro literal das falas", analysis: "Interpretação e organização", consolidated: "Texto editorial da seção", overall: "Relatório geral da cobertura",
   factcheck: "Afirmações e argumentos", sources: "Biblioteca de evidências",
   report: "Dados editoriais da cobertura", notes: "Registros de voluntários e observações",
 };
@@ -344,6 +345,7 @@ function App() {
           </section>}
           {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Texto reconhecido e marcações de tempo, sem reescrita pela IA.</p></div></div>{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
+          {tab === "overall" && <section className="content narrow"><div className="welcome-row"><div><h2>Relatório geral da cobertura</h2><p>Integra todas as seções cadastradas, mantendo a identificação da origem dos áudios e das anotações.</p></div></div><OverallReportPanel groqConfigured={groqConfigured}/></section>}
           {tab === "consolidated" && <section className="content narrow"><div className="welcome-row"><div><h2>Texto consolidado</h2><p>Rascunho editorial gerado a partir das transcrições, anotações e informações do relatório. Somente o texto final é exibido para cópia.</p></div></div>{currentSession?<ConsolidatedTextPanel session={currentSession} groqConfigured={groqConfigured} onUpdated={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para gerar o texto consolidado."/>}</section>}
           {tab === "report" && <section className="content narrow">
             <div className="welcome-row"><div><h2>Informações do relatório</h2><p>Dados editoriais associados à sessão selecionada.</p></div><span className="autosave">{saved==="saving"?"Salvando…":saved==="error"?"Falha ao salvar":"Salvo no SQLite"}</span></div>
@@ -558,6 +560,39 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
   </>;
 }
 
+
+
+function OverallReportPanel({groqConfigured}:{groqConfigured:boolean}) {
+  const [content,setContent]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [sectionCount,setSectionCount]=useState(0);
+  async function generate() {
+    setBusy(true);setMessage("");
+    try {
+      const response=await fetch(API+"/api/coverage/consolidate",{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Não foi possível gerar o relatório geral.");
+      setContent(data.content||"");
+      setSectionCount(data.sections_included||0);
+      setMessage("Relatório geral gerado com "+(data.sections_included||0)+" seção(ões). Revise antes de publicar.");
+    } catch(error) {
+      setMessage(error instanceof Error?error.message:"Erro ao gerar o relatório geral.");
+    } finally {setBusy(false);}
+  }
+  async function copyText() {
+    try {await navigator.clipboard.writeText(stripMarkdown(content));setMessage("Relatório copiado sem marcação Markdown.");}
+    catch {setMessage("Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.");}
+  }
+  return <div className="form-section">
+    <div className="form-section-title"><FileText size={18}/><div><h3>Documento integrado</h3><p>Reúne os materiais de todas as seções existentes no momento da geração.</p></div></div>
+    <div className="form-footer"><span>{sectionCount?sectionCount+" seção(ões) incluída(s).":"O relatório ainda não foi gerado."}</span><button className="secondary-button" disabled={!groqConfigured||busy} onClick={generate}>{busy?"Integrando seções…":content?"Atualizar relatório geral":"Gerar relatório geral"}</button></div>
+    {content&&<><div className="consolidated-preview"><MarkdownContent source={content}/></div><div className="form-footer"><span>O relatório geral é um documento gerado sob demanda; os textos individuais das seções permanecem separados.</span><button className="secondary-button" onClick={copyText}>Copiar relatório</button></div></>}
+    {message&&<p className={message.includes("não foi")||message.includes("Erro")?"error-message":"helper-success"}>{message}</p>}
+    {!groqConfigured&&<p className="helper-warning">Configure GROQ_API_KEY para gerar o relatório geral.</p>}
+    <small className="editorial-disclaimer">A geração inclui todas as seções cadastradas naquele momento. Se novas seções, transcrições ou anotações forem adicionadas, gere novamente para incorporá-las. O relatório é um rascunho editorial e exige revisão humana.</small>
+  </div>;
+}
 
 function ConsolidatedTextPanel({session,groqConfigured,onUpdated}:{session:Session;groqConfigured:boolean;onUpdated:()=>Promise<void>}) {
   const [content,setContent]=useState(session.report?.consolidated_text||"");
