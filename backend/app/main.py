@@ -7,7 +7,6 @@ from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -191,7 +190,7 @@ def sessions_save_transcription(session_id: str, payload: dict[str, Any]) -> dic
     return result
 
 
-@app.post("/api/transcription/file")
+@app.post("/api/transcription/file", status_code=202)
 async def transcription_file(
     file: UploadFile = File(...),
     session_id: str | None = Form(default=None),
@@ -200,7 +199,7 @@ async def transcription_file(
         raise HTTPException(status_code=503,
                             detail="Groq não configurada. Adicione GROQ_API_KEY ao arquivo .env local.")
 
-    filename = file.filename or "audio"
+    filename = Path(file.filename or "audio").name
     extension = Path(filename).suffix.lower()
     allowed = {".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav", ".webm", ".ogg", ".flac"}
     if extension not in allowed:
@@ -211,33 +210,32 @@ async def transcription_file(
         raise HTTPException(status_code=400, detail="O arquivo está vazio.")
     if len(data) > 95 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="O arquivo excede o limite seguro de 95 MiB aceito pelo SISTA Press.")
+    if session_id and database.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
 
-    try:
-        result = await run_in_threadpool(transcribe_audio, filename, data)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível concluir a transcrição pela Groq. Verifique a conexão, o modelo e a configuração.",
-        ) from exc
+    mime_type = file.content_type or "application/octet-stream"
 
-    if session_id:
-        saved = database.save_transcription(session_id, filename, result)
-        if saved is None:
-            raise HTTPException(status_code=404, detail="Sessão não encontrada.")
-        result["saved_transcription_id"] = saved["id"]
-        try:
-            audio_record = database.save_audio_file(
-                session_id, saved["id"], filename, data,
-                file.content_type or "application/octet-stream",
-            )
-        except Exception as exc:
-            database.delete_transcription(session_id, saved["id"])
-            raise HTTPException(status_code=500, detail="A transcrição foi processada, mas não foi possível guardar o áudio no SISTA Press.") from exc
-        if audio_record is None:
-            database.delete_transcription(session_id, saved["id"])
-            raise HTTPException(status_code=404, detail="Sessão ou transcrição não encontrada.")
-        result["saved_audio_id"] = audio_record["id"]
-    return result
+    def work() -> dict[str, Any]:
+        result = transcribe_audio(filename, data)
+        if session_id:
+            saved = database.save_transcription(session_id, filename, result)
+            if saved is None:
+                raise RuntimeError("A sessão foi removida antes de salvar a transcrição.")
+            result["saved_transcription_id"] = saved["id"]
+            try:
+                audio_record = database.save_audio_file(
+                    session_id, saved["id"], filename, data, mime_type
+                )
+            except Exception:
+                database.delete_transcription(session_id, saved["id"])
+                raise RuntimeError("A transcrição foi processada, mas não foi possível guardar o áudio no SISTA Press.")
+            if audio_record is None:
+                database.delete_transcription(session_id, saved["id"])
+                raise RuntimeError("Sessão ou transcrição não encontrada ao salvar o áudio.")
+            result["saved_audio_id"] = audio_record["id"]
+        return result
+
+    return jobs.submit("transcricao_audio", session_id, work)
 
 
 @app.post("/api/sessions/{session_id}/transcriptions/manual")
