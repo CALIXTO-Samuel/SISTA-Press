@@ -153,7 +153,7 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
         for item in existing
     }
     added = 0
-    for item in allegations[:40]:
+    for item in allegations[:120]:
         if not isinstance(item, dict):
             continue
         normalized = str(item.get("alegacao_normalizada") or "").strip()
