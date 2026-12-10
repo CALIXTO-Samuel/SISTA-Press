@@ -440,7 +440,7 @@ class ResearchServiceTests(unittest.TestCase):
                     raise RuntimeError("429 rate limit; try again in 61s")
                 return response
         client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
-        with patch.object(groq_runtime.time, "monotonic", side_effect=monotonic), \\
+        with patch.object(groq_runtime.time, "monotonic", side_effect=monotonic), \
              patch.object(groq_runtime.time, "sleep", side_effect=sleep):
             result = groq_runtime.groq_chat_completion(
                 client, model="test", max_tokens=300,
