@@ -17,7 +17,7 @@ type Evidence = { id: string; session_id: string; claim_id: string | null; title
 const API = "http://127.0.0.1:8000";
 const emptyReport: Report = {
   title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "Centro Educacional São Tomás de Aquino",
-  startTime: "", endTime: "", sessionType: "", committee: "", topic: "DEPENDÊNCIA", agenda: "", objective: "", context: "SISTA IV 2027 — 21, 22 e 23 de maio de 2027. Tema oficial: DEPENDÊNCIA. Referência conceitual: Amartya Sen. Questão orientadora: como as relações de dependência moldam, garantem ou privam a liberdade no cenário global? Este contexto orienta a cobertura, sem antecipar conclusões nem substituir a apuração.",
+  startTime: "", endTime: "", sessionType: "", committee: "", topic: "DEPENDÊNCIA", agenda: "", objective: "", context: "SISTA IV 2027 — 21, 22 e 23 de maio de 2027. Tema oficial: DEPENDÊNCIA. Referência conceitual: Amartya Sen. O cenário divulgado destaca recursos, energia, tecnologia e alianças em negociações nas quais a autonomia pode depender da cooperação. A cobertura deve investigar assimetrias, alternativas, poder de negociação, concessões, acordos e distribuição de custos e benefícios, sem presumir posições nem antecipar conclusões.",
   participants: "", keyEvents: "", questions: "", answers: "", decisions: "", timeline: "", journalistNotes: "", editorialStatus: "em preparação",
 };
 const navigation: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -430,7 +430,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão 0.20.0 · SQLite local</div>
+          <div className="version">Versão 0.21.0 · SQLite local</div>
         </div>
       </aside>
       <main className="main-area">
