@@ -21,7 +21,7 @@ def _audio_max_upload_bytes() -> int:
 def _merge_boundary_text(previous: str, following: str) -> str:
     import re
     left, right = previous.split(), following.split()
-    norm = lambda value: re.sub(r"[^\\wÀ-ÿ]", "", value.casefold())
+    norm = lambda value: re.sub(r"[^\wÀ-ÿ]", "", value.casefold())
     max_overlap = min(60, len(left), len(right))
     overlap = 0
     for size in range(max_overlap, 1, -1):
