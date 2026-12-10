@@ -6,7 +6,7 @@ import {
 
 type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "questions" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
 type Segment = { start: number | null; end: number | null; text: string };
-type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
+type TranscriptAnalysis = { resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string; classificacao?: string; justificativa_classificacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
 type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
 type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
@@ -647,7 +647,7 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
           <div className="note-analysis-head"><strong>Resumo editorial</strong><span className="relevance medium">Análise automática</span></div>
           <MarkdownContent source={a.resumo||"A IA não produziu um resumo."}/>
           {(a.temas??[]).length>0&&<><strong>Temas identificados</strong><ul>{a.temas?.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
-          {(a.argumentos??[]).length>0&&<><strong>Argumentos apresentados</strong><ul>{a.argumentos?.map((x,i)=><li key={i}><b>{x.argumento}</b>{x.observacao?" — "+x.observacao:""}{x.segmento_indices?.length?" (segmentos: "+x.segmento_indices.join(", ")+")":""}</li>)}</ul></>}
+          {(a.argumentos??[]).length>0&&<><strong>Argumentos apresentados</strong><ul>{a.argumentos?.map((x,i)=><li key={i}><b>{x.argumento}</b> <span className="claim-status neutral">{x.classificacao||"Não classificado"}</span>{x.observacao?" — "+x.observacao:""}{x.justificativa_classificacao?" Justificativa: "+x.justificativa_classificacao:""}{x.segmento_indices?.length?" (segmentos: "+x.segmento_indices.join(", ")+")":""}</li>)}</ul></>}
           {(a.perguntas_respostas??[]).length>0&&<><strong>Perguntas e respostas</strong><ul>{a.perguntas_respostas?.map((x,i)=><li key={i}><b>Pergunta:</b> {x.pergunta||"Não identificada"} <b>Resposta:</b> {x.resposta||"Não identificada"}</li>)}</ul></>}
           {(a.alegacoes??[]).length>0&&<><strong>Alegações que merecem verificação</strong><ul>{a.alegacoes?.map((x,i)=><li key={i}>{x.citacao_exata&&<blockquote>“{x.citacao_exata}”</blockquote>}<b>Formulação para investigação:</b> {x.alegacao_normalizada||"Não normalizada"}{x.motivo?" — "+x.motivo:""}{typeof x.segmento_indice==="number"?" (segmento "+x.segmento_indice+")":""}</li>)}</ul></>}
           {(a.contradicoes_internas??[]).length>0&&<><strong>Possíveis contradições internas</strong><ul>{a.contradicoes_internas?.map((x,i)=><li key={i}>{x.descricao}</li>)}</ul></>}
@@ -885,6 +885,8 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
     filename:t.filename,
     argument:a.argumento||"Argumento não detalhado",
     observation:a.observacao||"",
+    classification:a.classificacao||"Não classificado",
+    classificationReason:a.justificativa_classificacao||"",
     segments:a.segmento_indices??[]
   })));
 
@@ -900,8 +902,10 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
         ?<Empty text="Nenhum argumento foi identificado nas análises de áudio desta sessão. Quando houver transcrições, a IA fará essa identificação automaticamente."/>
         :<div className="transcript-history">{argumentsFound.map(a=><article className="form-section claim-card" key={a.key}>
           <div className="claim-card-head"><span className="claim-status neutral">Argumento identificado</span><span>{a.filename}</span></div>
+          <div className="claim-card-head"><span className="claim-status neutral">{a.classification}</span></div>
           <h3>{a.argument}</h3>
           {a.observation&&<p className="claim-detail">{a.observation}</p>}
+          {a.classificationReason&&<p className="claim-detail"><strong>Justificativa da classificação:</strong> {a.classificationReason}</p>}
           {a.segments.length>0&&<div className="claim-meta"><span>Segmentos: {a.segments.join(", ")}</span></div>}
           <small className="editorial-disclaimer">Identificação automática de estrutura argumentativa; não representa confirmação dos fatos mencionados.</small>
         </article>)}</div>}
@@ -924,7 +928,7 @@ function InvestigationPanel({sessionId,transcriptions,mode,groqConfigured,onUpda
       {evidence.length===0
         ?<Empty text="A biblioteca será preenchida automaticamente conforme a IA pesquisar as afirmações identificadas nos áudios."/>
         :<div className="transcript-history">{evidence.map(e=><article className="form-section evidence-card" key={e.id}>
-          <div className="evidence-head"><div><h3>{e.title}</h3><p>{[e.institution,e.author,e.publication_date].filter(Boolean).join(" · ")||"Dados bibliográficos incompletos"}</p></div><div className="evidence-badges">{e.claim_id&&claims.find(c=>c.id===e.claim_id)&&<span className={"claim-status "+statusClass(claims.find(c=>c.id===e.claim_id)!.status)}>{claims.find(c=>c.id===e.claim_id)!.status}</span>}<span className={"evidence-relation "+(e.relation==="A favor"?"supports":e.relation==="Contrária"?"opposes":"context")}>{e.relation}</span></div></div>
+          <div className="evidence-head"><div><h3>{e.title}</h3><p>{[e.institution,e.author,e.publication_date].filter(Boolean).join(" · ")||"Dados bibliográficos incompletos"}</p></div><div className="evidence-badges">{e.claim_id&&claims.find(c=>c.id===e.claim_id)&&<span className={"claim-status "+statusClass(claims.find(c=>c.id===e.claim_id)!.status)}>Afirmação: {claims.find(c=>c.id===e.claim_id)!.status}</span>}<span className={"evidence-relation "+(e.relation==="A favor"?"supports":e.relation==="Contrária"?"opposes":"context")}>{e.relation}</span></div></div>
           {e.url&&<a className="source-link" href={e.url} target="_blank" rel="noreferrer noopener">{e.url}</a>}
           {e.excerpt&&<blockquote className="claim-quote">{e.excerpt}</blockquote>}
           <div className="claim-meta">{e.page_section&&<span>{e.page_section}</span>}{e.accessed_at&&<span>Consultada em {e.accessed_at}</span>}{e.claim_id&&<span>Afirmação: {claims.find(c=>c.id===e.claim_id)?.normalized_claim||"Vínculo não disponível"}</span>}</div>
