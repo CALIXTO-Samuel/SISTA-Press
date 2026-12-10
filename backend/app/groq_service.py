@@ -424,56 +424,73 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
     return create_consolidated_text(combined_report, transcriptions, notes)
 
 def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[str, Any]], notes: list[dict[str, Any]]) -> str:
-    """Creates an editable editorial draft grounded only in the session material."""
+    """Gera um rascunho editorial a partir das análises, afirmações, evidências e anotações."""
     import json
 
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY não está configurada no backend.")
     model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
+
     transcript_items = []
-    for item in transcriptions[:30]:
+    for item in transcriptions:
+        analysis = (item.get("analysis") or {}).get("analysis") or {}
         transcript_items.append({
             "arquivo": item.get("filename"),
-            "texto_literal": str(item.get("text", ""))[:18000],
-            "analise_ia": item.get("analysis", {}).get("analysis", {}) if item.get("analysis") else {},
+            "resumo_editorial": str(analysis.get("resumo") or "")[:2500],
+            "temas": (analysis.get("temas") or [])[:20],
+            "argumentos": (analysis.get("argumentos") or [])[:25],
+            "perguntas_respostas": (analysis.get("perguntas_respostas") or [])[:20],
+            "afirmacoes_extraidas": (analysis.get("alegacoes") or [])[:40],
+            "contradicoes": (analysis.get("contradicoes_internas") or [])[:15],
         })
     note_items = [{
         "categoria": item.get("category"),
-        "texto_original": str(item.get("content", ""))[:5000],
+        "texto_original": str(item.get("content", ""))[:2500],
         "analise_ia": item.get("ai_analysis", {}),
-    } for item in notes[:100]]
-    client = Groq(api_key=api_key, timeout=90.0, max_retries=1)
-    response = client.chat.completions.create(
+    } for item in notes]
+    report_payload = {
+        "informacoes_editoriais": {
+            key: value for key, value in report.items()
+            if key not in {"consolidated_text", "consolidated_updated_at"}
+        },
+        "afirmacoes_investigadas": report.get("afirmacoes_investigadas", [])[:100],
+        "fontes_evidencia": report.get("fontes_evidencia", [])[:120],
+    }
+    client = Groq(api_key=api_key, timeout=120.0, max_retries=0)
+    response = _groq_chat_with_retry(
+        client,
         model=model,
         temperature=0.2,
+        max_tokens=2600,
         messages=[
             {
                 "role": "system",
                 "content": (
-                    "Você é editor de uma equipe de imprensa. Produza um rascunho editorial claro, coeso e natural "
-                    "em português brasileiro, pronto para revisão humana. Use somente os dados fornecidos. "
+                    "Você é editor de uma equipe de imprensa. Produza um rascunho jornalístico completo, claro e coeso "
+                    "em português brasileiro, pronto para revisão humana. Considere todos os arquivos e registros recebidos; "
+                    "não ignore áudios posteriores. Use somente os dados fornecidos. "
                     "Não invente nomes, cargos, datas, falas, fatos, contexto, fontes ou reações. "
-                    "Não transforme percepções e observações em fatos confirmados. Identifique com expressões "
-                    "como 'segundo anotação de campo' ou 'ponto ainda a confirmar' o que não estiver corroborado. "
-                    "Preserve citações entre aspas somente quando forem trechos literais da transcrição. "
-                    "Não copie a análise da IA como se fosse evidência; use-a apenas como apoio editorial. "
-                    "Organize em título, contexto, desenvolvimento, principais argumentos, checagem das afirmações e questões pendentes. "
-                    "Para cada afirmação investigada, preserve exatamente o estado informado nos dados e use um marcador "
+                    "Não transforme percepções e observações em fatos confirmados. "
+                    "Preserve citações entre aspas somente quando forem trechos literais fornecidos. "
+                    "Organize em título, contexto, desenvolvimento, argumentos favoráveis e contrários, "
+                    "checagem das afirmações, evidências e questões pendentes. "
+                    "Diferencie argumento, opinião e premissa factual. Não trate classificação lógica como veredito factual. "
+                    "Para cada afirmação investigada, preserve exatamente o estado informado e use um marcador "
                     "no formato [[STATUS:Confirmada]], [[STATUS:Contradita]], [[STATUS:Divergente]], "
                     "[[STATUS:Não verificada]] ou [[STATUS:Opinião]]. Nunca altere o estado por conta própria. "
-                    "Associe cada conclusão às fontes fornecidas, com instituição, título, URL e trecho disponível. "
-                    "Diferencie fontes favoráveis, contrárias e de contexto. Se a pesquisa falhou ou não encontrou fontes, "
-                    "declare isso sem concluir que a afirmação é falsa. Não invente referências nem diga que uma fonte foi consultada "
-                    "se isso não estiver nos dados. Não use tabelas; escreva em prosa natural, com parágrafos e subtítulos. "
+                    "Associe as conclusões às fontes fornecidas, com instituição, título, URL e trecho literal disponível. "
+                    "Não apresente snippets como citações. Se a pesquisa falhou, não concluiu ou não encontrou fontes, "
+                    "declare isso sem concluir que a afirmação é falsa. Não invente referências. "
+                    "Não use tabelas; escreva em prosa natural, com parágrafos e subtítulos. "
                     "Se faltarem dados, marque claramente o que precisa ser preenchido. Retorne apenas o texto final."
                 ),
             },
             {
                 "role": "user",
                 "content": json.dumps({
-                    "informacoes_do_relatorio": report,
-                    "transcricoes": transcript_items,
+                    "informacoes_do_relatorio": report_payload,
+                    "analises_de_todos_os_audios": transcript_items,
                     "anotacoes_e_observacoes": note_items,
                 }, ensure_ascii=False),
             },
