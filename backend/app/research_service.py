@@ -161,16 +161,23 @@ def _extract_transcript_claims(session_id: str, transcript: dict[str, Any]) -> i
         if key in known:
             continue
         verifiable = item.get("verificavel") is not False
+        segment_text = ""
+        if isinstance(index, int) and 0 <= index < len(transcript.get("segments", [])):
+            segment_text = str(transcript["segments"][index].get("text") or "")
+        speaker = ""
+        possible_label, separator, _ = segment_text.partition(":")
+        if separator and 1 <= len(possible_label.strip()) <= 80 and len(possible_label.split()) <= 8:
+            speaker = possible_label.strip()
         database.create_claim(session_id, {
             "transcription_id": transcript["id"],
             "segment_index": index if isinstance(index, int) and index >= 0 else None,
             "exact_quote": quote,
             "normalized_claim": normalized[:5000],
-            "speaker": "",
+            "speaker": speaker,
             "status": "Não verificada" if verifiable else "Opinião",
             "confidence": "",
             "rationale": str(item.get("motivo") or "Identificada automaticamente na análise da transcrição.")[:5000],
-            "editorial_notes": "Extraída automaticamente do áudio. A identificação pela IA não comprova a afirmação.",
+            "editorial_notes": "Extraída automaticamente da transcrição. O rótulo do falante, quando presente, foi informado no próprio texto e não representa reconhecimento de identidade.",
         })
         known.add(key)
         added += 1
