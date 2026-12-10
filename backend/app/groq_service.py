@@ -252,7 +252,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         "pontos_editoriais": [str(x)[:500] for x in list_field("pontos_editoriais")],
         "limitacoes": [str(x)[:500] for x in list_field("limitacoes")],
         "model": model,
-        "analysis_version": 2,
+        "analysis_version": 3,
         "disclaimer": "Análise editorial automática. Não substitui apuração, pesquisa de fontes ou revisão humana.",
     }
     return normalized
