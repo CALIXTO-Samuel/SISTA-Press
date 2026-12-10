@@ -529,6 +529,105 @@ Requisitos de experiência:
 
 A lista acima diferencia o que consta como funcionalidade da versão do que ainda precisa de validação. A existência de um requisito neste documento não significa que ele já esteja implementado.
 
+
+## Requisitos prioritários de confiabilidade (levantados em 10/12/2026)
+
+Esta seção registra problemas observados durante o uso e o comportamento obrigatório para as próximas correções. **Os itens abaixo são requisitos e pendências; sua presença nesta documentação não significa que já estejam implementados na versão 0.17.0.**
+
+### 1. Processamento independente da aba
+
+Nenhuma tarefa pode depender de o usuário permanecer na aba que iniciou a operação. Isso vale para todas as áreas do sistema, incluindo:
+
+- geração do relatório geral;
+- geração e atualização do texto consolidado;
+- transcrição e análise de áudio;
+- extração e classificação de argumentos;
+- extração de afirmações;
+- pesquisa e checagem de fatos;
+- processamento de anotações;
+- consolidação de evidências e preparação de perguntas.
+
+**Comportamento esperado:** ao iniciar uma tarefa e navegar para outra aba, a tarefa continua. Ao abrir outra sessão, a tarefa da sessão anterior também continua. Ao retornar à tela, o usuário encontra o estado atualizado e o resultado, sem precisar iniciar novamente.
+
+A interface não deve ser dona do processamento. Componentes React podem ser desmontados ao trocar de aba; por isso, estados locais como `busy`, `content` e mensagens temporárias não podem ser a única fonte do andamento ou do resultado.
+
+### 2. Gerenciador persistente de tarefas
+
+Implementar um gerenciador central no backend, com persistência no SQLite, para registrar no mínimo:
+
+- identificador único da tarefa;
+- tipo de operação e sessão relacionada;
+- estado: aguardando, executando, concluída, falhou ou aguardando retomada;
+- etapa atual e progresso conhecido;
+- horário de início e última atualização;
+- resultado parcial e resultado final;
+- erro técnico e mensagem compreensível;
+- possibilidade de retomar sem repetir etapas já concluídas.
+
+O frontend deve consultar o estado global das tarefas, independentemente da aba ativa. A atualização pode usar polling ou outro mecanismo confiável; trocar de aba, atualizar o navegador ou mudar de sessão não pode cancelar uma tarefa.
+
+O processamento precisa continuar no backend enquanto o servidor estiver ativo. Para sobreviver ao fechamento ou reinício do backend, o estado deve ser persistido e tarefas interrompidas devem ser recuperáveis na inicialização. Não prometer execução enquanto o computador ou o servidor estiver desligado.
+
+### 3. Erro de validação JSON da Groq (HTTP 400)
+
+Erro observado durante a geração:
+
+```text
+Error code: 400
+Failed to validate JSON. Please adjust your prompt.
+code: json_validate_failed
+```
+
+Esse erro indica que a resposta gerada não passou pela validação do formato JSON exigido pela API. O sistema não pode tratar isso como uma falha genérica nem descartar o conteúdo anterior.
+
+Comportamento obrigatório:
+
+1. registrar a etapa, o modelo e o tipo de resposta esperada, sem registrar chaves ou segredos;
+2. tentar novamente com instruções de formato mais restritas e uma solicitação menor;
+3. quando a resposta puder ser segmentada, dividir o trabalho em blocos menores;
+4. validar estrutura, campos e tipos antes de persistir;
+5. recuperar apenas quando for possível validar o resultado recuperado;
+6. salvar resultados parciais e manter os dados originais;
+7. se não houver recuperação segura, marcar a tarefa como falha recuperável e explicar qual etapa precisa ser repetida.
+
+Não converter JSON inválido em lista vazia, não inventar campos e não classificar afirmações sem dados suficientes. A aplicação deve diferenciar erro de formato, limite de tokens, limite de requisições, indisponibilidade de rede e erro interno.
+
+### 4. Controle de consumo da API e limites de tokens
+
+As chamadas de todos os módulos precisam compartilhar a mesma fila/coordenação de consumo da Groq. O controle deve considerar tamanho estimado de entrada, limite de saída, concorrência, janela de consumo e limites de requisições. Quando houver 429, respeitar o tempo de espera indicado pela API e retomar a tarefa. A estimativa local não é garantia da contagem oficial nem aumenta a cota contratada.
+
+A divisão em lotes deve preservar a cobertura integral do material. Não usar limites fixos silenciosos que descartem transcrições, afirmações, argumentos, fontes ou anotações. Cada item deve ser processado ou explicitamente identificado como pendente/falha.
+
+### 5. Testes de aceitação obrigatórios
+
+Antes de considerar o processamento em segundo plano concluído, testar:
+
+- iniciar a geração do relatório geral e navegar imediatamente para Afirmações;
+- iniciar uma análise e navegar por todas as abas;
+- trocar para outra sessão enquanto a primeira tarefa está ativa;
+- atualizar a página e verificar a recuperação do estado;
+- reiniciar o backend e verificar retomada de tarefas interrompidas;
+- simular respostas JSON inválidas e confirmar a recuperação ou falha explícita;
+- simular 429 e confirmar espera e retomada;
+- confirmar que resultados parciais não são perdidos;
+- confirmar que tarefas concluídas não são executadas novamente sem necessidade.
+
+A interface deve apresentar tarefas ativas em um indicador global, com nome da operação, sessão, etapa/progresso, estado e mensagem de erro quando houver. O resultado final deve ser carregado do backend, não depender da memória de um componente.
+
+### 6. Contexto editorial do SISTA IV
+
+Material de referência fornecido em 10/12/2026:
+
+- **Eixos temáticos:** recursos, energia, tecnologia e alianças.
+- **Questão central:** até que ponto somos livres para escolher nossos próprios caminhos quando nossa sobrevivência depende de outros?
+- **Enquadramento:** negociação em um cenário de interdependência, no qual nenhum participante atua isoladamente.
+- **Chamada pública do vídeo:** convite para acompanhar o calendário oficial da edição e as primeiras novidades.
+
+Referência audiovisual: [vídeo do SISTA no Instagram](https://www.instagram.com/reel/DgxaLt4RDeA/?evlk=MXRnenA1eWxjdXczbw==).
+
+Esse material deve orientar a organização temática, a identificação de argumentos e a elaboração de perguntas substantivas para a comitiva. A legenda promocional é contexto editorial fornecido pelo usuário, não comprovação independente de fatos. O sistema deve distinguir questões de debate, opiniões e afirmações factuais verificáveis.
+
+
 ## Roadmap e ideias em evolução
 
 A ordem de prioridade pode mudar conforme os testes e as necessidades da cobertura. As seguintes ideias fazem parte da direção do produto:
