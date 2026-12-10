@@ -719,7 +719,7 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
 
 
 
-type BackgroundJob = {job_id:string;kind:string;status:string;progress:number;stage:string;error:string;result:any;created_at:string};
+type BackgroundJob = {job_id:string;kind:string;session_id:string|null;status:string;progress:number;stage:string;error:string;result:any;created_at:string};
 
 async function waitForBackgroundJob(jobId:string,onJob?:(job:BackgroundJob)=>void):Promise<BackgroundJob> {
   const started=Date.now();
