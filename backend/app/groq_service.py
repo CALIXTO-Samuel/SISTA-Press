@@ -127,7 +127,12 @@ def _groq_chat_with_retry(client: Groq, **kwargs: Any) -> Any:
     return groq_chat_completion(client, **kwargs)
 
 
-def analyze_transcription(\n    text: str,\n    segments: list[dict[str, Any]],\n    resume_state: dict[str, Any] | None = None,\n    checkpoint_callback: Callable[[dict[str, Any]], None] | None = None,\n) -> dict[str, Any]:
+def analyze_transcription(
+    text: str,
+    segments: list[dict[str, Any]],
+    resume_state: dict[str, Any] | None = None,
+    checkpoint_callback: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
     """Analisa todos os segmentos em blocos limitados, sem truncar silenciosamente o áudio."""
     import json
 
