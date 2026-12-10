@@ -181,6 +181,22 @@ def sessions_update_report(session_id: str, payload: ReportPayload) -> dict[str,
     return {"saved": True}
 
 
+@app.get("/api/sessions/{session_id}/revisions")
+def sessions_revisions(session_id: str) -> list[dict[str, Any]]:
+    result = database.list_editorial_revisions(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/revisions/{revision_id}/restore")
+def sessions_restore_revision(session_id: str, revision_id: str) -> dict[str, Any]:
+    result = database.restore_editorial_revision(session_id, revision_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Versão ou sessão não encontrada.")
+    return result
+
+
 @app.post("/api/sessions/{session_id}/transcriptions")
 def sessions_save_transcription(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     filename = str(payload.get("filename") or "audio")
