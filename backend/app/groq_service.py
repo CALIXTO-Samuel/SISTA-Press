@@ -868,6 +868,10 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
 
     sections: list[str] = []
     for package_number, package in enumerate(packages, start=1):
+        jobs.progress(
+            8 + int(88 * (package_number - 1) / max(1, len(packages))),
+            f"Redigindo pacote editorial {package_number} de {len(packages)}",
+        )
         response = _groq_chat_with_retry(
             client,
             model=model,
