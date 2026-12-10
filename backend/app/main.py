@@ -68,6 +68,15 @@ class SessionCreate(BaseModel):
     event: str = Field(default="", max_length=180)
 
 
+class SpeakerCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    role: str = Field(default="", max_length=160)
+
+
+class SpeakerAssignments(BaseModel):
+    assignments: dict[int, str] = Field(default_factory=dict)
+
+
 class ReportPayload(BaseModel):
     report: dict[str, Any]
 
@@ -171,6 +180,47 @@ def sessions_get(session_id: str) -> dict[str, Any]:
     result = database.get_session(session_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.get("/api/sessions/{session_id}/speakers")
+def speakers_list(session_id: str) -> list[dict[str, Any]]:
+    result = database.list_speakers(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.post("/api/sessions/{session_id}/speakers")
+def speakers_create(session_id: str, payload: SpeakerCreate) -> dict[str, Any]:
+    try:
+        result = database.create_speaker(session_id, payload.name, payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    return result
+
+
+@app.delete("/api/sessions/{session_id}/speakers/{speaker_id}")
+def speakers_delete(session_id: str, speaker_id: str) -> dict[str, bool]:
+    if not database.delete_speaker(session_id, speaker_id):
+        raise HTTPException(status_code=404, detail="Falante não encontrado.")
+    return {"deleted": True}
+
+
+@app.put("/api/sessions/{session_id}/transcriptions/{transcription_id}/speakers")
+def transcription_speakers_assign(
+    session_id: str, transcription_id: str, payload: SpeakerAssignments
+) -> dict[str, Any]:
+    try:
+        result = database.assign_transcription_speakers(
+            session_id, transcription_id, payload.assignments
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Transcrição não encontrada nesta sessão.")
     return result
 
 
