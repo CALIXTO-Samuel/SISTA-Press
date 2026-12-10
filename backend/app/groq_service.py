@@ -34,7 +34,7 @@ def _merge_boundary_text(previous: str, following: str) -> str:
 def _strip_overlap_prefix(previous: str, following: str) -> str:
     import re
     left, right = previous.split(), following.split()
-    norm = lambda value: re.sub(r"[^\\wÀ-ÿ]", "", value.casefold())
+    norm = lambda value: re.sub(r"[^\wÀ-ÿ]", "", value.casefold())
     for size in range(min(20, len(left), len(right)), 0, -1):
         if [norm(item) for item in left[-size:]] == [norm(item) for item in right[:size]]:
             return " ".join(right[size:])
