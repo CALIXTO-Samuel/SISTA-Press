@@ -641,6 +641,28 @@ def delete_claim(session_id: str, claim_id: str) -> bool:
     return cursor.rowcount > 0
 
 
+def delete_claims_for_transcription(session_id: str, transcription_id: str) -> int:
+    """Remove afirmações e evidências geradas a partir de uma transcrição que será reanalisada."""
+    with connect() as db:
+        rows = db.execute(
+            "SELECT id FROM claims WHERE session_id=? AND transcription_id=?",
+            (session_id, transcription_id),
+        ).fetchall()
+        claim_ids = [row["id"] for row in rows]
+        if not claim_ids:
+            return 0
+        placeholders = ",".join("?" for _ in claim_ids)
+        db.execute(
+            f"DELETE FROM evidence WHERE session_id=? AND claim_id IN ({placeholders})",
+            [session_id, *claim_ids],
+        )
+        db.execute(
+            f"DELETE FROM claims WHERE session_id=? AND id IN ({placeholders})",
+            [session_id, *claim_ids],
+        )
+    return len(claim_ids)
+
+
 def _evidence_row(row: sqlite3.Row) -> dict[str, Any]:
     return dict(row)
 
