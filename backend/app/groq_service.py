@@ -6,6 +6,7 @@ from typing import Any, Callable
 from groq import Groq
 
 from .groq_runtime import GroqRequestTooLarge, groq_chat_completion
+from .edition_context import add_edition_context
 
 
 def transcribe_audio(
@@ -61,7 +62,7 @@ def analyze_note(content: str, category: str) -> dict[str, Any]:
     client = Groq(api_key=api_key, timeout=90.0, max_retries=0)
     model = os.getenv("GROQ_ANALYSIS_MODEL", "openai/gpt-oss-20b")
     # Compatibilidade com instalações locais que ainda usam o modelo aposentado.
-    response = groq_chat_completion(client,
+    response = _groq_chat_with_retry(client,
         model=model,
         temperature=0.2,
         response_format={"type": "json_object"},
@@ -124,6 +125,8 @@ def analyze_note(content: str, category: str) -> dict[str, Any]:
 
 def _groq_chat_with_retry(client: Groq, **kwargs: Any) -> Any:
     """Compatibilidade: todas as chamadas usam o coordenador global de tokens."""
+    if isinstance(kwargs.get("messages"), list):
+        kwargs["messages"] = add_edition_context(kwargs["messages"])
     return groq_chat_completion(client, **kwargs)
 
 
