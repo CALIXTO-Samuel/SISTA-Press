@@ -748,14 +748,19 @@ function BackgroundJobsStatus() {
   },[]);
   const running=jobs.filter(job=>["queued","running"].includes(job.status));
   const recent=jobs.filter(job=>["failed","interrupted"].includes(job.status)).slice(0,2);
+  const label=(kind:string)=>({
+    relatorio_geral:"Relatório geral",texto_da_secao:"Texto da seção",
+    transcricao_audio:"Transcrição de áudio",analise_transcricao:"Análise de transcrição",
+    analise_anotacao:"Análise de anotação",investigacao:"Investigação e apuração"
+  }[kind]||kind.replaceAll("_"," "));
   if(!running.length&&!recent.length)return null;
   return <section className="background-jobs-panel" aria-live="polite">
     {running.map(job=><div className="background-job-row" key={job.job_id}>
-      <span className="dot online"/><strong>{job.kind==="relatorio_geral"?"Relatório geral":job.kind==="texto_da_secao"?"Texto da seção":job.kind}</strong>
-      <span>{job.stage||"Na fila"} · {job.progress||0}%</span>
+      <span className="dot online"/><strong>{label(job.kind)}</strong>
+      <span>{job.stage||"Na fila"}</span>
     </div>)}
     {recent.map(job=><div className="background-job-row" key={job.job_id}>
-      <span className="dot"/><strong>{job.kind==="relatorio_geral"?"Relatório geral":job.kind==="texto_da_secao"?"Texto da seção":job.kind}</strong>
+      <span className="dot"/><strong>{label(job.kind)}</strong>
       <span>{job.status==="interrupted"?"Interrompida após reinício":job.error||"Falha"}</span>
     </div>)}
   </section>;
