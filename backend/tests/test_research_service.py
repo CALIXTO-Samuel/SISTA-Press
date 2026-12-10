@@ -532,6 +532,87 @@ class ResearchServiceTests(unittest.TestCase):
         self.assertEqual(result, response)
         sleep.assert_called_once()
 
+
+    def test_transcription_analysis_resumes_from_saved_chunk_checkpoint(self):
+        segments = [
+            {"start": index * 10, "end": (index + 1) * 10, "text": f"Segmento {index}. " + ("conteúdo " * 700)}
+            for index in range(3)
+        ]
+        checkpoints = []
+
+        def response_for(index):
+            payload = {
+                "resumo": f"Resumo {index}.",
+                "temas": [f"Tema {index}"],
+                "argumentos": [{
+                    "argumento": f"Argumento do segmento {index}",
+                    "segmento_indices": [index],
+                    "classificacao": "Forte",
+                    "justificativa_classificacao": "Premissas relacionadas.",
+                }],
+                "alegacoes": [{
+                    "segmento_indice": index,
+                    "citacao_exata": "",
+                    "alegacao_normalizada": f"Afirmação factual do segmento {index} com detalhe.",
+                    "verificavel": True,
+                    "motivo": "Afirmação objetiva.",
+                }],
+            }
+            return SimpleNamespace(choices=[
+                SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False)))
+            ])
+
+        class FirstCompletions:
+            def __init__(self):
+                self.calls = 0
+            def create(self, **kwargs):
+                self.calls += 1
+                if self.calls == 2:
+                    raise RuntimeError("Falha temporária de conexão.")
+                payload = json.loads(kwargs["messages"][1]["content"])
+                index = payload["segmentos_com_indices_globais"][0]["index"]
+                return response_for(index)
+
+        first_client = SimpleNamespace(chat=SimpleNamespace(completions=FirstCompletions()))
+        with patch.dict(os.environ, {"SISTA_GROQ_TPM_LIMIT": "100000", "SISTA_GROQ_TPM_SAFETY_FACTOR": "0.9"}):
+            with patch.object(groq_service, "Groq", return_value=first_client):
+                with self.assertRaises(RuntimeError):
+                    groq_service.analyze_transcription(
+                        " ".join(item["text"] for item in segments),
+                        segments,
+                        checkpoint_callback=checkpoints.append,
+                    )
+
+        self.assertTrue(checkpoints)
+        partial = checkpoints[-1]
+        self.assertFalse(partial["analysis_complete"])
+        self.assertEqual(len(partial["partial_chunk_results"]), 1)
+
+        class ResumeCompletions:
+            def __init__(self):
+                self.calls = 0
+            def create(self, **kwargs):
+                self.calls += 1
+                payload = json.loads(kwargs["messages"][1]["content"])
+                index = payload["segmentos_com_indices_globais"][0]["index"]
+                return response_for(index)
+
+        resumed_client = SimpleNamespace(chat=SimpleNamespace(completions=ResumeCompletions()))
+        with patch.dict(os.environ, {"SISTA_GROQ_TPM_LIMIT": "100000", "SISTA_GROQ_TPM_SAFETY_FACTOR": "0.9"}):
+            with patch.object(groq_service, "Groq", return_value=resumed_client):
+                result = groq_service.analyze_transcription(
+                    " ".join(item["text"] for item in segments),
+                    segments,
+                    resume_state=partial,
+                    checkpoint_callback=checkpoints.append,
+                )
+
+        self.assertEqual(resumed_client.chat.completions.calls, 2)
+        self.assertEqual(result["analysis_chunks"], 3)
+        self.assertTrue(result["analysis_complete"])
+        self.assertEqual(len(result["argumentos"]), 3)
+        self.assertEqual(len(result["alegacoes"]), 3)
+
     def test_long_transcription_is_analyzed_in_multiple_chunks(self):
         calls = {"count": 0}
 
