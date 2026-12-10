@@ -357,6 +357,7 @@ function App() {
       </aside>
       <main className="main-area">
         <header className="topbar"><div><span className="eyebrow">SISTA IV / CENTRAL DE IMPRENSA</span><h1>{activeLabel}</h1></div><div className="topbar-right"><span className="local-badge"><span className="dot online" />Ambiente local</span><button className="icon-button" aria-label="Configurações"><Settings2 size={18}/></button></div></header>
+        <BackgroundJobsStatus/>
         {workspaceLoading && <section className="content"><div className="coming-panel"><Activity size={24}/><h2>Carregando espaço de trabalho</h2><p>Conectando ao banco de dados local…</p></div></section>}
         {!workspaceLoading && apiStatus === "offline" && <section className="content"><div className="coming-panel"><CircleHelp size={24}/><h2>Servidor local indisponível</h2><p>Inicie o backend para acessar as sessões e os dados salvos.</p></div></section>}
         {!workspaceLoading && apiStatus === "online" && <>
@@ -709,20 +710,74 @@ function TranscriptionAnalysisPanel({sessionId,transcriptions,groqConfigured,onU
 
 
 
+type BackgroundJob = {job_id:string;kind:string;status:string;progress:number;stage:string;error:string;result:any;created_at:string};
+
+async function waitForBackgroundJob(jobId:string,onJob?:(job:BackgroundJob)=>void):Promise<BackgroundJob> {
+  const started=Date.now();
+  while(Date.now()-started<30*60*1000) {
+    const response=await fetch(API+"/api/jobs/"+encodeURIComponent(jobId));
+    if(!response.ok)throw new Error("Não foi possível consultar o andamento da tarefa.");
+    const job:BackgroundJob=await response.json();
+    onJob?.(job);
+    if(["completed","failed","interrupted"].includes(job.status))return job;
+    await new Promise(resolve=>window.setTimeout(resolve,1400));
+  }
+  throw new Error("A tarefa continua registrada, mas o acompanhamento excedeu o limite desta tela. Consulte o painel de tarefas.");
+}
+
+function BackgroundJobsStatus() {
+  const [jobs,setJobs]=useState<BackgroundJob[]>([]);
+  useEffect(()=>{
+    let active=true;
+    const refresh=async()=>{
+      try{const response=await fetch(API+"/api/jobs");if(response.ok){const data=await response.json();if(active)setJobs(Array.isArray(data)?data:[]);}}
+      catch{/* a próxima consulta tenta novamente */}
+    };
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(),1800);
+    return()=>{active=false;window.clearInterval(timer);};
+  },[]);
+  const running=jobs.filter(job=>["queued","running"].includes(job.status));
+  const recent=jobs.filter(job=>["failed","interrupted"].includes(job.status)).slice(0,2);
+  if(!running.length&&!recent.length)return null;
+  return <section className="background-jobs-panel" aria-live="polite">
+    {running.map(job=><div className="background-job-row" key={job.job_id}>
+      <span className="dot online"/><strong>{job.kind==="relatorio_geral"?"Relatório geral":job.kind==="texto_da_secao"?"Texto da seção":job.kind}</strong>
+      <span>{job.stage||"Na fila"} · {job.progress||0}%</span>
+    </div>)}
+    {recent.map(job=><div className="background-job-row" key={job.job_id}>
+      <span className="dot"/><strong>{job.kind==="relatorio_geral"?"Relatório geral":job.kind==="texto_da_secao"?"Texto da seção":job.kind}</strong>
+      <span>{job.status==="interrupted"?"Interrompida após reinício":job.error||"Falha"}</span>
+    </div>)}
+  </section>;
+}
+
 function OverallReportPanel({groqConfigured}:{groqConfigured:boolean}) {
   const [content,setContent]=useState("");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [sectionCount,setSectionCount]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    fetch(API+"/api/jobs").then(r=>r.ok?r.json():[]).then(async(data:BackgroundJob[])=>{
+      const latest=data.find(job=>job.kind==="relatorio_geral");
+      if(!active||!latest)return;
+      if(latest.status==="completed"&&latest.result){setContent(latest.result.content||"");setSectionCount(latest.result.sections_included||0);setMessage("Relatório geral recuperado do histórico de tarefas.");}
+      else if(["queued","running"].includes(latest.status)){setBusy(true);try{const done=await waitForBackgroundJob(latest.job_id);if(!active)return;if(done.status==="completed"&&done.result){setContent(done.result.content||"");setSectionCount(done.result.sections_included||0);setMessage("Relatório geral concluído. Revise antes de publicar.");}else setMessage(done.error||"A geração foi interrompida.");}catch(e){if(active)setMessage(e instanceof Error?e.message:"Falha ao acompanhar a tarefa.");}finally{if(active)setBusy(false);}}
+    }).catch(()=>{});
+    return()=>{active=false;};
+  },[]);
   async function generate() {
     setBusy(true);setMessage("");
     try {
       const response=await fetch(API+"/api/coverage/consolidate",{method:"POST"});
       const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível gerar o relatório geral.");
-      setContent(data.content||"");
-      setSectionCount(data.sections_included||0);
-      setMessage("Relatório geral gerado com "+(data.sections_included||0)+" seção(ões). Revise antes de publicar.");
+      if(!response.ok)throw new Error(data.detail||"Não foi possível iniciar o relatório geral.");
+      const done=await waitForBackgroundJob(data.job_id);
+      if(done.status!=="completed"||!done.result)throw new Error(done.error||"A geração do relatório não foi concluída.");
+      setContent(done.result.content||"");
+      setSectionCount(done.result.sections_included||0);
+      setMessage("Relatório geral gerado com "+(done.result.sections_included||0)+" seção(ões). Revise antes de publicar.");
     } catch(error) {
       setMessage(error instanceof Error?error.message:"Erro ao gerar o relatório geral.");
     } finally {setBusy(false);}
@@ -745,14 +800,26 @@ function ConsolidatedTextPanel({session,groqConfigured,onUpdated}:{session:Sessi
   const [content,setContent]=useState(session.report?.consolidated_text||"");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
-  useEffect(()=>{setContent(session.report?.consolidated_text||"");},[session.id,session.report?.consolidated_text]);
+  useEffect(()=>{
+    setContent(session.report?.consolidated_text||"");
+    let active=true;
+    fetch(API+"/api/jobs").then(r=>r.ok?r.json():[]).then(async(data:BackgroundJob[])=>{
+      const latest=data.find(job=>job.kind==="texto_da_secao"&&job.session_id===session.id);
+      if(!active||!latest)return;
+      if(latest.status==="completed"&&latest.result?.content){setContent(latest.result.content);await onUpdated();}
+      else if(["queued","running"].includes(latest.status)){setBusy(true);try{const done=await waitForBackgroundJob(latest.job_id);if(!active)return;if(done.status==="completed"&&done.result?.content){setContent(done.result.content);await onUpdated();setMessage("Texto gerado e recuperado da tarefa em segundo plano.");}else setMessage(done.error||"A geração foi interrompida.");}catch(e){if(active)setMessage(e instanceof Error?e.message:"Falha ao acompanhar a tarefa.");}finally{if(active)setBusy(false);}}
+    }).catch(()=>{});
+    return()=>{active=false;};
+  },[session.id,session.report?.consolidated_text]);
   async function generate() {
     setBusy(true);setMessage("");
     try {
       const response=await fetch(API+"/api/sessions/"+session.id+"/consolidate",{method:"POST"});
       const data=await response.json();
-      if(!response.ok)throw new Error(data.detail||"Não foi possível gerar o texto.");
-      setContent(data.content||"");await onUpdated();setMessage("Texto gerado e salvo. Revise antes de publicar.");
+      if(!response.ok)throw new Error(data.detail||"Não foi possível iniciar a geração do texto.");
+      const done=await waitForBackgroundJob(data.job_id);
+      if(done.status!=="completed"||!done.result?.content)throw new Error(done.error||"A geração do texto não foi concluída.");
+      setContent(done.result.content);await onUpdated();setMessage("Texto gerado e salvo. Revise antes de publicar.");
     } catch(err) {setMessage(err instanceof Error?err.message:"Erro ao gerar o texto.");}
     finally {setBusy(false);}
   }
