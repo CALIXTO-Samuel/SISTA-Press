@@ -96,19 +96,19 @@ class ResearchServiceTests(unittest.TestCase):
         sources = [
             {
                 "title": "Cadastro municipal",
-                "url": "https://saude.example/hospitais",
+                "url": "https://saude.gov.br/hospitais",
                 "snippet": "Três unidades hospitalares.",
                 "page_text": "O município possui três hospitais cadastrados.",
                 "page_fetched": True,
-                "domain": "saude.example",
+                "domain": "saude.gov.br",
             },
             {
                 "title": "Relatório estadual",
-                "url": "https://estado.example/relatorio",
+                "url": "https://estado.gov.br/relatorio",
                 "snippet": "Relação de hospitais.",
                 "page_text": "A cidade possui três hospitais.",
                 "page_fetched": True,
-                "domain": "estado.example",
+                "domain": "estado.gov.br",
             },
         ]
         assessment = {
@@ -158,11 +158,11 @@ class ResearchServiceTests(unittest.TestCase):
         }
         sources = [{
             "title": "Cadastro municipal",
-            "url": "https://saude.example/hospitais",
+            "url": "https://saude.gov.br/hospitais",
             "snippet": "Relação de hospitais.",
             "page_text": "O município possui três hospitais cadastrados.",
             "page_fetched": True,
-            "domain": "saude.example",
+            "domain": "saude.gov.br",
         }]
         assessment = {
             "status": "Não verificada",
