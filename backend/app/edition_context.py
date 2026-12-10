@@ -1,6 +1,6 @@
 """Contexto editorial oficial da SISTA IV 2027.
 
-Este contexto orienta a organização editorial, mas não deve induzir conclusões.
+O enquadramento orienta a cobertura sem antecipar conclusões ou posições.
 """
 from __future__ import annotations
 
@@ -16,17 +16,42 @@ EDITION_CONTEXT = {
         "Como as relações de dependência moldam, garantem ou privam a liberdade "
         "no cenário global?"
     ),
+    "scenario_frame": (
+        "O material de divulgação apresenta um cenário de negociação em que "
+        "recursos, energia, tecnologia e alianças influenciam a autonomia dos "
+        "participantes e em que a sobrevivência pode depender da cooperação."
+    ),
     "concepts": [
         "interdependência", "soberania", "autonomia", "assimetria de poder",
-        "vulnerabilidade", "liberdade",
+        "vulnerabilidade", "liberdade", "recursos estratégicos",
+        "segurança energética", "dependência tecnológica", "alianças",
+        "negociação", "poder de barganha",
+    ],
+    "scenario_dimensions": [
+        "recursos naturais e estratégicos, acesso, escassez e cadeias de suprimento",
+        "energia, segurança energética, infraestrutura e dependência de fornecedores",
+        "tecnologia, infraestrutura digital, conhecimento e dependência tecnológica",
+        "alianças, coalizões, compromissos diplomáticos e mudanças de alinhamento",
+    ],
+    "analysis_questions": [
+        "Quais recursos ou capacidades são essenciais para cada participante?",
+        "Quem depende de quem, em que grau e com quais assimetrias?",
+        "Quais alternativas existem para reduzir uma dependência ou substituir um fornecedor?",
+        "Como a dependência altera o poder de negociação e o custo de recusar um acordo?",
+        "Que concessões, garantias ou contrapartidas aparecem nas negociações?",
+        "Como alianças e coalizões alteram as opções disponíveis aos participantes?",
+        "Quem recebe os benefícios e quem assume os custos ou riscos de cada decisão?",
+        "Quais acordos foram efetivamente firmados e quais pontos permaneceram sem solução?",
     ],
     "editorial_axes": [
-        "dependência econômica e comercial",
-        "dependência tecnológica e digital",
-        "dependência energética e de recursos naturais",
-        "dependência política e diplomática",
-        "soberania, autonomia e liberdade",
-        "relações de poder entre países",
+        "dependência econômica, comercial e cadeias de suprimento",
+        "recursos naturais, matérias-primas e recursos estratégicos",
+        "dependência energética e segurança do abastecimento",
+        "dependência tecnológica, digital e de infraestrutura",
+        "alianças, coalizões e compromissos diplomáticos",
+        "negociação, poder de barganha, concessões e alternativas",
+        "soberania, autonomia, vulnerabilidade e liberdade",
+        "relações de poder e distribuição de custos e benefícios",
     ],
     "quote": (
         "A liberdade, no seu sentido mais profundo, não é a ausência de dependência, "
@@ -34,24 +59,35 @@ EDITION_CONTEXT = {
     ),
 }
 
+
 def edition_prompt_context() -> str:
     """Retorna instruções editoriais para contextualizar tarefas de IA."""
     concepts = ", ".join(EDITION_CONTEXT["concepts"])
+    dimensions = "; ".join(EDITION_CONTEXT["scenario_dimensions"])
     axes = "; ".join(EDITION_CONTEXT["editorial_axes"])
+    questions = "\n".join(f"- {item}" for item in EDITION_CONTEXT["analysis_questions"])
     return (
         "CONTEXTO EDITORIAL DA EDIÇÃO — SISTA IV 2027\n"
         "Evento: SISTA IV — Simulação Intercolegial do São Tomás de Aquino.\n"
         "Datas: 21, 22 e 23 de maio de 2027. Local: Centro Educacional São Tomás de Aquino.\n"
         "Tema oficial: DEPENDÊNCIA. Referência conceitual informada pela organização: Amartya Sen.\n"
         f"Questão orientadora: {EDITION_CONTEXT['guiding_question']}\n"
-        f"Conceitos úteis: {concepts}. Eixos possíveis: {axes}.\n"
+        f"Enquadramento divulgado: {EDITION_CONTEXT['scenario_frame']}\n"
+        f"Conceitos úteis: {concepts}.\n"
+        f"Dimensões do cenário: {dimensions}.\n"
+        f"Eixos editoriais possíveis: {axes}.\n"
+        "Perguntas de apuração que podem orientar a análise, quando pertinentes:\n"
+        f"{questions}\n"
         "Use esse contexto apenas para reconhecer relevância e organizar a cobertura. "
-        "Não force uma relação com o tema quando ela não estiver sustentada pelo material. "
-        "Não trate o enquadramento temático como prova, não presuma posições de delegações "
-        "e não acrescente fatos externos. Preserve falas literais, atribuições, incertezas "
-        "e a distinção entre fato, opinião, análise e hipótese. A cobertura deve permanecer "
-        "plural, independente e baseada em evidências."
+        "Não presuma que todos os participantes tenham os mesmos recursos, interesses, "
+        "alianças ou vulnerabilidades. Não atribua posições, intenções ou acordos sem "
+        "registro verificável. Não force uma relação com o tema quando ela não estiver "
+        "sustentada pelo material. Não trate o enquadramento temático como prova, não "
+        "confunda a simulação com acontecimentos reais e não acrescente fatos externos. "
+        "Preserve falas literais, atribuições, incertezas e a distinção entre fato, opinião, "
+        "análise e hipótese. A cobertura deve permanecer plural, independente e baseada em evidências."
     )
+
 
 def add_edition_context(messages: list[dict[str, object]]) -> list[dict[str, object]]:
     """Acrescenta o contexto oficial ao prompt de sistema sem alterar os dados do usuário."""
