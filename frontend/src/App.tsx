@@ -84,7 +84,6 @@ function App() {
     const data: Session = await response.json();
     setCurrentSession(data);
     setReport({ ...emptyReport, ...(data.report || {}) });
-    return data;
   }
 
   async function refreshSessions() {
@@ -111,7 +110,9 @@ function App() {
           data = await refreshSessions();
         }
         if (active && data[0]) {
-          const loaded = await loadSession(data[0].id);
+          await loadSession(data[0].id);
+          const loadedResponse = await fetch(`${API}/api/sessions/${data[0].id}`);
+          const loaded: Session = await loadedResponse.json();
           const needsReanalysis = (loaded.transcriptions || []).some(
             item => !item.analysis?.analysis || (item.analysis.analysis.analysis_version || 0) < 4
           );
