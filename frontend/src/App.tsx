@@ -315,7 +315,7 @@ function App() {
             {sessions.length===0 && <Empty text="Nenhuma seção cadastrada. Crie uma nova sessão para começar."/>}</div>
           </section>}
           {tab === "audio" && <section className="content narrow">
-            <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação e associe o resultado à sessão selecionada.</p></div><span className="draft-pill">TRANSCRIÇÃO POR ARQUIVO</span></div>
+            <div className="welcome-row"><div><h2>Áudio e transcrição</h2><p>Importe uma gravação e associe o resultado à sessão selecionada.</p></div><button className="secondary-button" onClick={()=>setTab("transcript")}>Não tenho o áudio — inserir texto</button></div>
             <div className="notice"><ShieldCheck size={19}/><div><strong>Privacidade e envio</strong><p>O arquivo é enviado ao backend local e encaminhado à API Groq. Use somente gravações autorizadas. A transcrição será salva no banco local da sessão.</p></div></div>
             <div className="form-section"><div className="form-section-title"><Mic size={18}/><div><h3>Gravar pelo microfone</h3><p>Gravação no navegador; ao parar, o arquivo será baixado no computador.</p></div></div>
               <div className="recording-consent"><label><input type="checkbox" checked={recordingConsent} onChange={e=>setRecordingConsent(e.target.checked)} disabled={recording}/> Confirmo que a gravação foi autorizada e que as pessoas envolvidas foram informadas.</label></div>
