@@ -1,6 +1,6 @@
 # SISTA Press
 
-**Versão atual: 0.17.0** · Processamento editorial e investigação automática em evolução.
+**Versão atual: 0.18.0** · Processamento editorial e investigação automática em evolução.
 
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
@@ -486,7 +486,7 @@ Requisitos de experiência:
 
 ## Estado atual e limitações
 
-### Versão registrada: 0.17.0
+### Versão registrada: 0.18.0
 
 **Implementado e documentado na aplicação:**
 
@@ -534,7 +534,7 @@ A lista acima diferencia o que consta como funcionalidade da versão do que aind
 
 O plano técnico completo, com diagnóstico, arquitetura proposta, fases de implementação e critérios de aceite, está documentado no [Notion — SISTA Press: Plano de confiabilidade, automação e evolução](https://app.notion.com/p/43228abcf0ad8101bf30fa2abafbe98d?pvs=204).
 
-### Diagnóstico técnico da versão 0.17.0
+### Diagnóstico técnico da versão 0.18.0
 
 A versão em desenvolvimento já possui um coordenador compartilhado para chamadas de chat da Groq, orçamento conservador de tokens, fila serial, espera por janela TPM e retentativas para erros 429. A consolidação também passou a processar registros em pacotes menores, e as chamadas de análise de transcrição usam blocos menores.
 
@@ -547,7 +547,7 @@ A versão em desenvolvimento já possui um coordenador compartilhado para chamad
 - Rejeição local e explícita de uma chamada estimada acima do orçamento seguro, antes de consumir a API.
 - Consolidação em pacotes menores, incluindo transcrições, argumentos, anotações, afirmações e evidências sem os antigos limites fixos de quantidade.
 - Correção da extração de afirmações de anotações, que referenciava uma variável inexistente.
-- Alinhamento do endpoint `/api/config` com a versão 0.17.0.
+- Alinhamento do endpoint `/api/config` com a versão 0.18.0.
 
 ### Configuração do limitador
 
@@ -855,6 +855,17 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Integração do texto manual ao fluxo de análise e investigação.
 - Invalidação do texto consolidado quando uma nova transcrição é adicionada.
 
+### 0.18.0 — controle global de tokens e consolidação em lotes
+- Coordenador global compartilhado por análise de transcrição, análise de anotações, extração, checagem e consolidação.
+- Estimativa conservadora de tokens, reserva de consumo em janela móvel de 60 segundos e limite de segurança configurável.
+- Fila serial para impedir chamadas concorrentes de módulos diferentes disputarem a mesma cota TPM.
+- Retentativas configuráveis para erros 429, respeitando esperas informadas pela API, inclusive acima de um minuto.
+- Divisão adaptativa de blocos de análise quando a resposta vem truncada, com JSON incompleto ou quando o pacote excede o orçamento estimado.
+- Consolidação hierárquica em pacotes menores, preservando todas as transcrições, argumentos, anotações, afirmações e evidências recebidas.
+- Remoção dos antigos limites fixos de quantidade de registros na consolidação e no relatório geral.
+- Correção da extração de afirmações de anotações, que referenciava uma variável inexistente.
+- Configuração do limitador documentada em .env.example.
+- Correção do endpoint público de configuração para anunciar a mesma versão da aplicação.
 ### 0.17.0 — análise integral, classificação argumentativa e resiliência da investigação
 - Análise de transcrições em blocos sequenciais com índices globais, evitando limitar a leitura aos primeiros 500 segmentos ou a um único trecho inicial.
 - Consolidação de resumos, argumentos, afirmações, perguntas e pontos editoriais produzidos em cada bloco.
@@ -870,7 +881,7 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Exibição da classificação dos argumentos na aba de análise e na área de afirmações e argumentos.
 - Identificação da situação factual da afirmação separada da relação de cada fonte com ela.
 - Reprocessamento automático, na abertura do aplicativo, de transcrições antigas que ainda não usam o novo esquema de análise.
-- Alinhamento das versões da API, do frontend e da interface para 0.17.0.
+- Alinhamento das versões da API, do frontend e da interface para 0.18.0.
 
 ### 0.16.0 — painel de cobertura e navegação editorial
 - Redesenho do Painel com indicadores da sessão, etapas do fluxo e atalhos contextuais.
