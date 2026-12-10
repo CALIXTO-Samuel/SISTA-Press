@@ -27,6 +27,7 @@ A proposta não é substituir o trabalho jornalístico nem decidir o que deve se
 - [Princípios editoriais e critérios de confiabilidade](#princípios-editoriais-e-critérios-de-confiabilidade)
 - [Privacidade e segurança](#privacidade-e-segurança)
 - [Estado atual e limitações](#estado-atual-e-limitações)
+- [Plano de confiabilidade e limite de tokens](#plano-de-confiabilidade-e-limite-de-tokens)
 - [Roadmap e ideias em evolução](#roadmap-e-ideias-em-evolução)
 - [Arquitetura técnica](#arquitetura-técnica)
 - [Desenvolvimento local](#desenvolvimento-local)
@@ -528,6 +529,36 @@ Requisitos de experiência:
 - Garantia de persistência de tarefas de investigação em andamento após reinicialização do backend, caso o estado permaneça apenas em memória.
 
 A lista acima diferencia o que consta como funcionalidade da versão do que ainda precisa de validação. A existência de um requisito neste documento não significa que ele já esteja implementado.
+
+## Plano de confiabilidade e limite de tokens
+
+O plano técnico completo, com diagnóstico, arquitetura proposta, fases de implementação e critérios de aceite, está documentado no [Notion — SISTA Press: Plano de confiabilidade, automação e evolução](https://app.notion.com/p/43228abcf0ad8101bf30fa2abafbe98d?pvs=204).
+
+### Diagnóstico técnico da versão 0.17.0
+
+A implementação atual já divide transcrições em blocos, faz retentativas básicas para erros 429, pesquisa afirmações em segundo plano e preserva parte dos resultados quando uma etapa falha. Isso ainda não elimina os problemas de limite de tokens:
+
+- As chamadas da análise de transcrição e da avaliação de afirmações usam mecanismos de espera separados. Não há um coordenador global de consumo para todas as chamadas Groq.
+- As retentativas atuais são limitadas a três tentativas e a espera é limitada a 60 segundos. Isso pode ser insuficiente quando a janela de limite informada pela API é maior.
+- O tamanho dos blocos é definido principalmente por caracteres, não por estimativa de tokens.
+- A consolidação e o relatório geral ainda aplicam limites por quantidade de argumentos, afirmações, evidências, anotações e transcrições. Esses limites podem deixar conteúdo de fora.
+- O estado dos trabalhos em segundo plano fica em memória; uma reinicialização do backend não oferece retomada durável dos checkpoints.
+
+### Direção de implementação
+
+1. Centralizar todas as chamadas Groq em uma fila compartilhada, com concorrência controlada e orçamento conservador de tokens.
+2. Estimar tokens de entrada e saída antes de cada chamada, mantendo margem de segurança.
+3. Respeitar o tempo de espera informado pela API, com backoff e jitter, sem repetir chamadas prematuramente.
+4. Persistir jobs, tentativas e checkpoints no SQLite para retomar tarefas após falhas ou reinicializações.
+5. Consolidar relatórios em etapas hierárquicas, sem cortes silenciosos de registros.
+6. Exibir progresso e pendências reais, distinguindo tarefa concluída, parcial, aguardando limite e falha.
+7. Validar o fluxo com gravações reais de diferentes durações e testes de integração com a conta Groq configurada.
+
+**Importante:** o limite TPM/RPM é determinado pelo modelo, plano e organização na Groq. O SISTA Press pode controlar o ritmo, reduzir o tamanho das chamadas e aguardar a liberação da cota; não pode aumentar ou contornar o limite contratado. Nenhuma IA ou pesquisa aberta oferece erro zero. Quando as fontes forem insuficientes, o sistema deve manter a afirmação como Não verificada.
+
+A lista de funcionalidades implementadas e as limitações atuais permanece na seção seguinte. Os itens do Notion são um plano de evolução e não devem ser interpretados como recursos já entregues.
+
+---
 
 ## Roadmap e ideias em evolução
 
