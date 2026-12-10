@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import database
-from .groq_service import analyze_note, analyze_transcription, create_consolidated_text, transcribe_audio
+from .groq_service import analyze_note, analyze_transcription, create_consolidated_text, create_overall_consolidated_text, transcribe_audio
 from .research_service import investigate_session
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -236,6 +236,29 @@ def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, 
     if saved is None:
         raise HTTPException(status_code=404, detail="Transcrição não encontrada.")
     return saved
+
+
+@app.post("/api/coverage/consolidate")
+def coverage_consolidate() -> dict[str, Any]:
+    """Gera relatório geral integrando todas as seções cadastradas."""
+    if not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(status_code=503, detail="Groq não está configurada no backend.")
+    sections = []
+    for item in database.list_sessions():
+        section = database.get_session(item["id"])
+        if section is None:
+            continue
+        section["notes"] = database.list_notes(item["id"]) or []
+        sections.append(section)
+    if not sections:
+        raise HTTPException(status_code=404, detail="Nenhuma seção foi encontrada.")
+    try:
+        content = create_overall_consolidated_text(sections)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Não foi possível gerar o relatório geral. Os registros das seções foram preservados.") from exc
+    return {"content": content, "sections_included": len(sections), "updated_at": database.now()}
 
 
 @app.post("/api/sessions/{session_id}/consolidate")
