@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from threading import Lock
@@ -305,7 +306,7 @@ async def transcription_file(
             result["investigation_job_id"] = investigation.get("job_id", "")
         return result
 
-    return jobs.submit("transcricao_audio", session_id, work)
+    return jobs.submit("transcricao_audio", session_id, work, dedupe_key=f"transcricao:{session_id}:{hashlib.sha256(data).hexdigest()}")
 
 
 @app.post("/api/sessions/{session_id}/transcriptions/manual")
@@ -394,7 +395,7 @@ def transcriptions_analyze(session_id: str, transcription_id: str) -> dict[str, 
         if saved is None:
             raise RuntimeError("A transcrição foi removida antes de salvar a análise.")
         return saved
-    return jobs.submit("analise_transcricao", session_id, work)
+    return jobs.submit("analise_transcricao", session_id, work, dedupe_key=f"analise_transcricao:{transcription_id}:{hashlib.sha256(transcript_text.encode()).hexdigest()}")
 
 
 @app.post("/api/coverage/consolidate", status_code=202)
@@ -436,7 +437,7 @@ def sessions_consolidate(session_id: str) -> dict[str, Any]:
         if not database.save_consolidated_text(session_id, content):
             raise RuntimeError("A sessão foi removida antes de salvar o texto consolidado.")
         return {"content": content, "updated_at": database.now()}
-    return jobs.submit("texto_da_secao", session_id, work)
+    return jobs.submit("texto_da_secao", session_id, work, dedupe_key=f"texto_da_secao:{session_id}:{hashlib.sha256(repr((report_payload, transcripts, notes)).encode()).hexdigest()}")
 
 
 @app.put("/api/sessions/{session_id}/consolidated-text")
@@ -514,7 +515,7 @@ def notes_analyze(session_id: str, note_id: str) -> dict[str, Any]:
         if saved is None:
             raise RuntimeError("A anotação foi removida antes de salvar a análise.")
         return saved
-    return jobs.submit("analise_anotacao", session_id, work)
+    return jobs.submit("analise_anotacao", session_id, work, dedupe_key=f"analise_anotacao:{note_id}:{hashlib.sha256(original_content.encode()).hexdigest()}")
 
 
 
