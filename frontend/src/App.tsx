@@ -6,7 +6,7 @@ import {
 
 type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "questions" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
 type Segment = { start: number | null; end: number | null; text: string };
-type TranscriptAnalysis = { analysis_version?: number; resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string; classificacao?: string; justificativa_classificacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string };
+type TranscriptAnalysis = { analysis_version?: number; resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string; classificacao?: string; justificativa_classificacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string; analysis_complete?: boolean; analysis_chunks?: number; analysis_chunks_completed?: number };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
 type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
 type Report = { title: string; event: string; date: string; location: string; startTime: string; endTime: string; sessionType: string; committee: string; topic: string; agenda: string; objective: string; context: string; participants: string; keyEvents: string; questions: string; answers: string; decisions: string; timeline: string; journalistNotes: string; editorialStatus: string; consolidated_text?: string; consolidated_updated_at?: string };
@@ -114,7 +114,7 @@ function App() {
           const loadedResponse = await fetch(`${API}/api/sessions/${data[0].id}`);
           const loaded: Session = await loadedResponse.json();
           const needsReanalysis = (loaded.transcriptions || []).some(
-            item => !item.analysis?.analysis || (item.analysis.analysis.analysis_version || 0) < 4
+            item => !item.analysis?.analysis || (item.analysis.analysis.analysis_version || 0) < 4 || item.analysis.analysis.analysis_complete === false
           );
           if (config.groq_configured && needsReanalysis) {
             await fetch(`${API}/api/sessions/${loaded.id}/investigate`, { method: "POST" });
