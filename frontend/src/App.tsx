@@ -69,6 +69,13 @@ function App() {
   const [recordingConsent, setRecordingConsent] = useState(false);
   const [recordingError, setRecordingError] = useState("");
   const [recordingReady, setRecordingReady] = useState(false);
+  const [microphones,setMicrophones]=useState<{deviceId:string;label:string}[]>([]);
+  const [selectedMicrophone,setSelectedMicrophone]=useState("");
+  const [microphoneLevel,setMicrophoneLevel]=useState(0);
+  const [micTestActive,setMicTestActive]=useState(false);
+  const audioContextRef=useRef<AudioContext|null>(null);
+  const meterStreamRef=useRef<MediaStream|null>(null);
+  const meterFrameRef=useRef<number|null>(null);
   const [deletingAudioId, setDeletingAudioId] = useState("");
   const [audioDeleteError, setAudioDeleteError] = useState("");
   const [deletingSessionId, setDeletingSessionId] = useState("");
@@ -235,13 +242,76 @@ function App() {
     }
   }
 
+  function stopMicrophoneMeter(stopTracks:boolean=true) {
+    if(meterFrameRef.current!==null){window.cancelAnimationFrame(meterFrameRef.current);meterFrameRef.current=null;}
+    if(stopTracks)meterStreamRef.current?.getTracks().forEach(track=>track.stop());
+    meterStreamRef.current=null;
+    if(audioContextRef.current){void audioContextRef.current.close().catch(()=>{});audioContextRef.current=null;}
+    setMicrophoneLevel(0);setMicTestActive(false);
+  }
+
+  function startMicrophoneMeter(stream:MediaStream) {
+    stopMicrophoneMeter(false);
+    meterStreamRef.current=stream;
+    try{
+      const context=new AudioContext();
+      const analyser=context.createAnalyser();analyser.fftSize=512;
+      const source=context.createMediaStreamSource(stream);source.connect(analyser);
+      const samples=new Uint8Array(analyser.fftSize);
+      audioContextRef.current=context;
+      let frame=0;
+      const draw=()=>{
+        analyser.getByteTimeDomainData(samples);
+        let energy=0;
+        for(const sample of samples){const value=(sample-128)/128;energy+=value*value;}
+        const rms=Math.sqrt(energy/samples.length);
+        if(frame++%6===0)setMicrophoneLevel(Math.max(0,Math.min(100,Math.round(rms*300))));
+        meterFrameRef.current=window.requestAnimationFrame(draw);
+      };
+      void context.resume();draw();setMicTestActive(true);
+    }catch{setMicrophoneLevel(0);}
+  }
+
+  async function refreshMicrophones() {
+    setRecordingError("");
+    try{
+      const permission=await navigator.mediaDevices.getUserMedia({audio:true});
+      permission.getTracks().forEach(track=>track.stop());
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      const inputs=devices.filter(device=>device.kind==="audioinput").map((device,index)=>({
+        deviceId:device.deviceId,label:device.label||"Microfone "+(index+1)
+      }));
+      setMicrophones(inputs);
+      if(selectedMicrophone&&!inputs.some(item=>item.deviceId===selectedMicrophone))setSelectedMicrophone("");
+    }catch(error){setRecordingError(error instanceof Error?error.message:"Não foi possível listar os microfones.");}
+  }
+
+  async function toggleMicrophoneTest() {
+    if(micTestActive){stopMicrophoneMeter(true);return;}
+    setRecordingError("");
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({
+        audio:{
+          ...(selectedMicrophone?{deviceId:{exact:selectedMicrophone}}:{}),
+          echoCancellation:false,noiseSuppression:false,autoGainControl:false
+        }
+      });
+      startMicrophoneMeter(stream);
+    }catch(error){setRecordingError(error instanceof Error?error.message:"Não foi possível testar o microfone.");}
+  }
+
   async function startRecording() {
     setRecordingError(""); setRecordingReady(false);
     if (!recordingConsent) { setRecordingError("Confirme a autorização da organização e informe as pessoas envolvidas antes de gravar."); return; }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setRecordingError("Este navegador não oferece suporte à gravação. Use a importação de arquivo."); return; }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      if(micTestActive)stopMicrophoneMeter(true);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        ...(selectedMicrophone?{deviceId:{exact:selectedMicrophone}}:{}),
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false
+      } });
       mediaStreamRef.current = stream;
+      startMicrophoneMeter(stream);
       const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recordingChunksRef.current = [];
@@ -256,11 +326,13 @@ function App() {
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a"); anchor.href = url; anchor.download = file.name; anchor.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        stopMicrophoneMeter(false);
         stream.getTracks().forEach(track => track.stop()); mediaStreamRef.current = null;
       };
       mediaRecorderRef.current = recorder; recorder.start(); setRecording(true);
     } catch (error) {
       setRecordingError(error instanceof Error ? error.message : "Não foi possível acessar o microfone.");
+      stopMicrophoneMeter(true);
       mediaStreamRef.current?.getTracks().forEach(track => track.stop()); mediaStreamRef.current = null;
     }
   }
