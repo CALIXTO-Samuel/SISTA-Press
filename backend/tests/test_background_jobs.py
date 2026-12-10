@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import time
+from threading import Event
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -47,6 +48,34 @@ class BackgroundJobsTests(unittest.TestCase):
         self.assertEqual(failed["status"], "failed")
         self.assertIn("falha simulada", failed["error"])
         self.assertIsNone(failed["result"])
+
+    def test_progress_is_persisted_while_job_is_running(self):
+        started, release = Event(), Event()
+        def work():
+            jobs.progress(41, "Pesquisando fontes")
+            started.set()
+            release.wait(2)
+            return {"ok": True}
+        submitted = jobs.submit("teste", None, work)
+        self.assertTrue(started.wait(2))
+        current = jobs.get(submitted["job_id"])
+        self.assertEqual(current["progress"], 41)
+        self.assertEqual(current["stage"], "Pesquisando fontes")
+        release.set()
+        self.assertEqual(self._wait(submitted["job_id"])["status"], "completed")
+
+    def test_identical_active_job_requests_are_deduplicated(self):
+        started, release = Event(), Event()
+        def work():
+            started.set()
+            release.wait(2)
+            return {"ok": True}
+        first = jobs.submit("teste", "session-1", work, dedupe_key="same-request")
+        self.assertTrue(started.wait(2))
+        second = jobs.submit("teste", "session-1", lambda: {"wrong": True}, dedupe_key="same-request")
+        self.assertEqual(first["job_id"], second["job_id"])
+        release.set()
+        self.assertEqual(self._wait(first["job_id"])["result"], {"ok": True})
 
     def test_startup_marks_inflight_jobs_as_interrupted(self):
         with database.connect() as db:
