@@ -282,7 +282,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="connection"><span className={apiStatus === "online" ? "dot online" : "dot"} />API local: {apiStatus === "online" ? "conectada" : apiStatus === "offline" ? "indisponível" : "verificando"}</div>
           <div className="connection"><span className={groqConfigured ? "dot online" : "dot"} />Groq: {groqConfigured ? "configurada" : "não configurada"}</div>
-          <div className="version">Versão 0.12.0 · SQLite local</div>
+          <div className="version">Versão 0.13.0 · SQLite local</div>
         </div>
       </aside>
       <main className="main-area">
