@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
+from threading import Lock, local
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -10,6 +10,7 @@ from . import database
 
 _executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="sista-jobs")
 _lock = Lock()
+_current_job = local()
 
 
 def initialize() -> None:
@@ -41,6 +42,13 @@ def initialize() -> None:
         """, (database.now(),))
 
 
+def progress(percent: int, stage: str) -> None:
+    job_id = getattr(_current_job, "job_id", None)
+    if not job_id:
+        return
+    _update(job_id, progress=max(0, min(99, int(percent))), stage=str(stage)[:180])
+
+
 def _update(job_id: str, **values: Any) -> None:
     allowed = {"status", "progress", "stage", "result_json", "error", "started_at", "finished_at"}
     fields = [(key, value) for key, value in values.items() if key in allowed]
@@ -53,7 +61,8 @@ def _update(job_id: str, **values: Any) -> None:
 
 
 def _run(job_id: str, work: Callable[[], Any]) -> None:
-    _update(job_id, status="running", stage="Processando", started_at=database.now(), progress=5)
+    _current_job.job_id = job_id
+    _update(job_id, status="running", stage="Iniciando processamento", started_at=database.now(), progress=2)
     try:
         result = work()
         _update(job_id, status="completed", stage="Concluído", progress=100,
@@ -63,6 +72,8 @@ def _run(job_id: str, work: Callable[[], Any]) -> None:
         _update(job_id, status="failed", stage="Falha no processamento",
                 error=(str(exc).strip() or "Falha inesperada.")[:1200],
                 finished_at=database.now())
+    finally:
+        _current_job.job_id = None
 
 
 def submit(kind: str, session_id: str | None, work: Callable[[], Any]) -> dict[str, Any]:
