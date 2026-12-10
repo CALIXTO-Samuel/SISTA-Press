@@ -100,7 +100,13 @@ class DatabaseTests(unittest.TestCase):
                 {"start": 0, "end": 2, "text": "A fala original permanece intacta."},
             ],
         })
+        claim = database.create_claim(session["id"], {
+            "transcription_id": transcript["id"],
+            "segment_index": 0,
+            "normalized_claim": "A fala original apresenta uma afirmação verificável.",
+        })
         speaker = database.create_speaker(session["id"], "Debatedora 1", "A favor")
+        database.save_consolidated_text(session["id"], "Rascunho anterior à identificação.")
         saved = database.assign_transcription_speakers(
             session["id"], transcript["id"], {0: speaker["id"]}
         )
@@ -109,10 +115,13 @@ class DatabaseTests(unittest.TestCase):
         loaded = database.get_session(session["id"])
         self.assertEqual(loaded["transcriptions"][0]["segments"][0]["speaker_id"], speaker["id"])
         self.assertEqual(database.list_speakers(session["id"])[0]["role"], "A favor")
+        self.assertEqual(database.list_claims(session["id"])[0]["speaker"], "Debatedora 1")
+        self.assertNotIn("consolidated_text", loaded["report"])
         self.assertTrue(database.delete_speaker(session["id"], speaker["id"]))
         cleared = database.get_session(session["id"])["transcriptions"][0]["segments"][0]
         self.assertNotIn("speaker_id", cleared)
         self.assertEqual(cleared["text"], "A fala original permanece intacta.")
+        self.assertEqual(database.list_claims(session["id"])[0]["speaker"], "")
 
     def test_notes_are_persisted_separately_from_original_text(self):
         session = database.create_session("Sessão com notas", "SISTA IV")
