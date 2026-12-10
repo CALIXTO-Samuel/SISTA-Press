@@ -349,11 +349,13 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
 
 
 def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
-    """Integra transcrições, anotações, afirmações, classificações e evidências de todas as seções."""
+    """Integra todas as seções sem limitar a quantidade de transcrições, afirmações ou fontes."""
     combined_report: dict[str, Any] = {
         "title": "Relatório geral da cobertura",
         "event": "Cobertura completa",
         "sections": [],
+        "afirmacoes_investigadas": [],
+        "fontes_evidencia": [],
     }
     transcriptions: list[dict[str, Any]] = []
     notes: list[dict[str, Any]] = []
@@ -367,33 +369,41 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
             if key not in {"consolidated_text", "consolidated_updated_at"}
         }
         raw_claims = section.get("claims") or []
-        claims = [{
-            "afirmacao": str(item.get("normalized_claim") or ""),
-            "citacao_original": str(item.get("exact_quote") or ""),
-            "estado": item.get("status", "Não verificada"),
-            "confianca": item.get("confidence", ""),
-            "situacao_pesquisa": item.get("research_status", "Pendente"),
-            "justificativa": str(item.get("rationale") or ""),
-            "consulta": str(item.get("research_query") or ""),
-            "origem": str(item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"))[:180],
-            "claim_id": item.get("id"),
-        } for item in raw_claims]
-        claim_by_id = {item.get("id"): str(item.get("normalized_claim") or "") for item in raw_claims}
+        claims = []
+        for item in raw_claims:
+            claim = {
+                "id": item.get("id"),
+                "section": section_title,
+                "normalized_claim": item.get("normalized_claim", ""),
+                "exact_quote": item.get("exact_quote", ""),
+                "status": item.get("status", "Não verificada"),
+                "confidence": item.get("confidence", ""),
+                "research_status": item.get("research_status", "Pendente"),
+                "rationale": item.get("rationale", ""),
+                "research_query": item.get("research_query", ""),
+                "speaker": item.get("speaker") or ("anotação de campo" if item.get("source_note_id") else "transcrição"),
+            }
+            claims.append(claim)
+        claim_by_id = {item.get("id"): item.get("normalized_claim", "") for item in claims}
         evidence = [{
-            "afirmacao": claim_by_id.get(item.get("claim_id"), ""),
-            "titulo": str(item.get("title") or ""),
-            "instituicao": str(item.get("institution") or ""),
-            "url": str(item.get("url") or ""),
-            "trecho": str(item.get("excerpt") or ""),
-            "relacao": item.get("relation", "Contexto"),
-            "observacao": str(item.get("notes") or ""),
+            "id": item.get("id"),
+            "claim_id": item.get("claim_id"),
+            "section": section_title,
+            "title": item.get("title", ""),
+            "institution": item.get("institution", ""),
+            "url": item.get("url", ""),
+            "excerpt": item.get("excerpt", ""),
+            "relation": item.get("relation", "Contexto"),
+            "notes": item.get("notes", ""),
         } for item in (section.get("evidence") or [])]
+        combined_report["afirmacoes_investigadas"].extend(claims)
+        combined_report["fontes_evidencia"].extend(evidence)
         combined_report["sections"].append({
             "section": section_title,
             "event": section.get("event", ""),
             "informacoes_editoriais": report_data,
-            "afirmacoes_investigadas": claims,
-            "fontes_evidencia": evidence,
+            "quantidade_de_afirmacoes": len(claims),
+            "quantidade_de_fontes": len(evidence),
         })
 
         for transcript in section.get("transcriptions") or []:
@@ -410,8 +420,7 @@ def create_overall_consolidated_text(sections: list[dict[str, Any]]) -> str:
     if not sections:
         raise RuntimeError("Não há seções cadastradas para integrar.")
     has_report_data = any(item.get("informacoes_editoriais") for item in combined_report["sections"])
-    has_investigation_data = any(item.get("afirmacoes_investigadas") or item.get("fontes_evidencia")
-                                 for item in combined_report["sections"])
+    has_investigation_data = bool(combined_report["afirmacoes_investigadas"] or combined_report["fontes_evidencia"])
     if not transcriptions and not notes and not has_report_data and not has_investigation_data:
         raise RuntimeError("As seções ainda não possuem materiais para integrar.")
 
@@ -497,6 +506,7 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
         units.append({
             "tipo": "afirmacao_investigada",
             "numero": claim_number,
+            "secao": claim.get("section", ""),
             "afirmacao": claim.get("normalized_claim", ""),
             "citacao_literal": claim.get("exact_quote", ""),
             "estado": claim.get("status", "Não verificada"),
@@ -506,6 +516,7 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
             "origem": claim.get("speaker", ""),
             "fontes_relacionadas": [
                 {
+                    "secao": evidence.get("section", ""),
                     "titulo": evidence.get("title", ""),
                     "instituicao": evidence.get("institution", ""),
                     "url": evidence.get("url", ""),
@@ -523,6 +534,7 @@ def create_consolidated_text(report: dict[str, Any], transcriptions: list[dict[s
             continue
         units.append({
             "tipo": "fonte_de_evidencia_sem_vinculo",
+            "secao": evidence.get("section", ""),
             "numero": evidence_number,
             "titulo": evidence.get("title", ""),
             "instituicao": evidence.get("institution", ""),
