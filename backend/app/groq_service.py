@@ -153,7 +153,19 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
                     "Ignore avisos de que o áudio é uma simulação, teste ou material criado para testar o aplicativo; não os extraia como alegações jornalísticas. "
                     "Não faça pesquisa externa nem declare alegações confirmadas. "
                     "Retorne somente JSON válido com: resumo (até 5 frases), temas (lista), "
-                    "argumentos (lista de objetos com argumento, segmento_indices, observacao), "
+                    "argumentos (lista de objetos com argumento, segmento_indices, observacao, classificacao e justificativa_classificacao), "
+                    "A classificacao de cada argumento deve ser exatamente uma destas cinco categorias: Válido, Inválido, Opinião, Fraco ou Forte. "
+                    "Válido significa que a conclusão decorre logicamente das premissas, sem afirmar que as premissas são verdadeiras. "
+                    "Inválido significa que a conclusão não decorre das premissas por falha de inferência identificável. "
+                    "Opinião é uma posição subjetiva sem estrutura factual verificável suficiente. "
+                    "Fraco significa que há relação com a conclusão, mas o suporte é limitado, genérico ou insuficiente. "
+                    "Forte significa que há raciocínio coerente e suporte relevante e suficiente no contexto apresentado. "
+                    "Não classifique como Inválido apenas porque uma premissa é falsa; a correção factual das premissas é investigada separadamente. "
+                    "Não classifique automaticamente como Forte apenas porque a fala cita uma lei, número ou instituição. "
+                    "Explique em justificativa_classificacao, considerando premissas, conclusão e qualidade da inferência. "
+                    "Identifique todos os argumentos substantivos, inclusive os contrários entre si, sem favorecer uma posição. "
+                    "Extraia individualmente toda afirmação objetiva que mencione leis, datas, números, percentuais, estudos, pesquisas, resoluções, instituições ou resultados, mesmo quando estiver dentro de um argumento. "
+                    "Não omita alegações específicas por parecerem improváveis; elas precisam ser investigadas. "
                     "perguntas_respostas (lista de objetos com pergunta, resposta, segmentos_indices), "
                     "alegacoes (lista de afirmações factuais atômicas que possam ser verificadas, incluindo "
                     "premissas factuais relevantes usadas nos argumentos; cada objeto contém segmento_indice, "
@@ -209,6 +221,8 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
             "argumento": argument[:3000],
             "segmento_indices": valid_indices(item.get("segmento_indices")),
             "observacao": str(item.get("observacao") or "")[:1000],
+            "classificacao": str(item.get("classificacao") or "Fraco") if str(item.get("classificacao") or "Fraco") in {"Válido", "Inválido", "Opinião", "Fraco", "Forte"} else "Fraco",
+            "justificativa_classificacao": str(item.get("justificativa_classificacao") or item.get("observacao") or "Classificação automática que exige revisão editorial.")[:1500],
         })
 
     allegations = []
@@ -253,7 +267,7 @@ def analyze_transcription(text: str, segments: list[dict[str, Any]]) -> dict[str
         "pontos_editoriais": [str(x)[:500] for x in list_field("pontos_editoriais")],
         "limitacoes": [str(x)[:500] for x in list_field("limitacoes")],
         "model": model,
-        "analysis_version": 3,
+        "analysis_version": 4,
         "disclaimer": "Análise editorial automática. Não substitui apuração, pesquisa de fontes ou revisão humana.",
     }
     return normalized
