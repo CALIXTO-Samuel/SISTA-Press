@@ -826,7 +826,8 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Remoção de snippets de busca usados como se fossem citações: somente trechos literais encontrados na página são exibidos como excertos.
 - Exibição da classificação dos argumentos na aba de análise e na área de afirmações e argumentos.
 - Identificação da situação factual da afirmação separada da relação de cada fonte com ela.
-- Alinhamento das versões da API e do frontend para 0.17.0.
+- Reprocessamento automático, na abertura do aplicativo, de transcrições antigas que ainda não usam o novo esquema de análise.
+- Alinhamento das versões da API, do frontend e da interface para 0.17.0.
 
 ### 0.16.0 — painel de cobertura e navegação editorial
 - Redesenho do Painel com indicadores da sessão, etapas do fluxo e atalhos contextuais.
