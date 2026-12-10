@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 
 type Tab = "overview" | "sessions" | "audio" | "transcript" | "analysis" | "questions" | "consolidated" | "overall" | "factcheck" | "sources" | "report" | "notes";
-type Segment = { start: number | null; end: number | null; text: string };
+type Segment = { start: number | null; end: number | null; text: string; speaker_id?:string; speaker_name?:string };
 type TranscriptAnalysis = { analysis_version?: number; resumo?: string; temas?: string[]; argumentos?: { argumento?: string; segmento_indices?: number[]; observacao?: string; classificacao?: string; justificativa_classificacao?: string }[]; perguntas_respostas?: { pergunta?: string; resposta?: string; segmentos_indices?: number[] }[]; perguntas_comitiva?: { pergunta: string; motivo?: string; prioridade?: string; relacionada_a?: string; segmentos_indices?: number[] }[]; alegacoes?: { segmento_indice?: number; citacao_exata?: string; alegacao_normalizada?: string; verificavel?: boolean; motivo?: string }[]; contradicoes_internas?: { descricao?: string; segmentos_indices?: number[] }[]; pontos_editoriais?: string[]; limitacoes?: string[]; model?: string; disclaimer?: string; analysis_complete?: boolean; analysis_chunks?: number; analysis_chunks_completed?: number };
 type Transcript = { id: string; filename: string; text: string; model: string; language: string; duration: number | null; segments: Segment[]; processing?: {converted_to_flac_mono_16khz?:boolean;chunk_count?:number;overlap_seconds?:number}; created_at: string; analysis?: { analysis: TranscriptAnalysis; updated_at: string } | null };
 type AudioFile = { id: string; transcription_id: string; filename: string; mime_type: string; size_bytes: number; created_at: string };
@@ -444,7 +444,7 @@ function App() {
             </div>
             {transcription&&<div className="form-section"><div className="form-section-title"><AudioLines size={18}/><div><h3>Transcrição salva</h3><p>Modelo: {transcription.model}. Registro armazenado no SQLite. {transcription.processing?.chunk_count&&transcription.processing.chunk_count>1?"Processado em "+transcription.processing.chunk_count+" trechos com sobreposição.":transcription.processing?.converted_to_flac_mono_16khz?"Cópia de processamento FLAC mono 16 kHz criada; o original foi preservado.":""}</p></div></div><div className="transcript-text">{transcription.text}</div>{transcription.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{transcription.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Tempo indisponível"}</time><span>{segment.text}</span></div>)}</div>}</div>}
           </section>}
-          {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Consulte transcrições feitas por áudio ou fornecidas diretamente em texto.</p></div></div>{currentSession&&<ManualTranscriptionForm sessionId={currentSession.id} groqConfigured={groqConfigured} onSaved={async()=>{await loadSession(activeSessionId);await refreshSessions();}}/>}{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Use o formulário acima ou importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model==="Texto fornecido manualmente"?"Transcrição manual":item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Sem marcação de tempo"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
+          {tab === "transcript" && <section className="content narrow"><div className="welcome-row"><div><h2>Transcrições da sessão</h2><p>Consulte transcrições feitas por áudio ou fornecidas diretamente em texto.</p></div></div>{currentSession&&<><ManualTranscriptionForm sessionId={currentSession.id} groqConfigured={groqConfigured} onSaved={async()=>{await loadSession(activeSessionId);await refreshSessions();}}/><SpeakerManager sessionId={currentSession.id} transcriptions={currentSession.transcriptions??[]} onUpdated={()=>loadSession(currentSession.id)}/></>}{(currentSession?.transcriptions??[]).length===0?<Empty text="Ainda não há transcrições nesta sessão. Use o formulário acima ou importe um áudio na área Áudio."/ >:<div className="transcript-history">{currentSession?.transcriptions?.map(item=><article className="form-section" key={item.id}><div className="form-section-title"><AudioLines size={18}/><div><h3>{item.filename}</h3><p>{new Date(item.created_at).toLocaleString("pt-BR")} · {item.model==="Texto fornecido manualmente"?"Transcrição manual":item.model}</p></div></div><div className="transcript-text">{item.text}</div>{item.segments?.some(segment=>segment.text?.trim())&&<div className="segment-list">{item.segments.filter(segment=>segment.text?.trim()).map((segment,index)=><div className="segment-row" key={index}><time>{typeof segment.start==="number"&&Number.isFinite(segment.start)?formatTime(segment.start):"Sem marcação de tempo"}</time><span>{segment.text}</span></div>)}</div>}</article>)}</div>}</section>}
           {tab === "questions" && <section className="content narrow"><div className="welcome-row"><div><h2>Perguntas para a comitiva</h2><p>A IA sugere perguntas de acompanhamento com base no que foi dito, no que ficou sem resposta e no que ainda precisa de comprovação.</p></div></div><QuestionsPanel sessionId={currentSession?.id??""} transcriptions={currentSession?.transcriptions??[]}/></section>}
           {tab === "notes" && <section className="content narrow"><div className="welcome-row"><div><h2>Anotações e observações</h2><p>Registre relatos, percepções e informações importantes da cobertura. O texto original é preservado.</p></div></div>{currentSession?<NotesPanel sessionId={currentSession.id} groqConfigured={groqConfigured} onChanged={()=>loadSession(currentSession.id)}/>:<Empty text="Selecione uma sessão para registrar anotações."/>}</section>}
           {tab === "overall" && <section className="content narrow"><div className="welcome-row"><div><h2>Relatório geral da cobertura</h2><p>Integra todas as seções cadastradas, mantendo a identificação da origem dos áudios e das anotações.</p></div></div><OverallReportPanel groqConfigured={groqConfigured}/></section>}
@@ -471,6 +471,57 @@ function Field({label,value,onChange,type="text",multiline=false,wide=false}:{la
 }
 export default App;
 
+
+type Speaker={id:string;name:string;role:string};
+
+function SpeakerManager({sessionId,transcriptions,onUpdated}:{sessionId:string;transcriptions:Transcript[];onUpdated:()=>Promise<void>}) {
+  const [speakers,setSpeakers]=useState<Speaker[]>([]);
+  const [name,setName]=useState("");
+  const [role,setRole]=useState("");
+  const [busy,setBusy]=useState("");
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  async function load(){
+    const response=await fetch(API+"/api/sessions/"+sessionId+"/speakers");
+    if(!response.ok)throw new Error("Não foi possível carregar os falantes cadastrados.");
+    setSpeakers(await response.json());
+  }
+  useEffect(()=>{let active=true;fetch(API+"/api/sessions/"+sessionId+"/speakers").then(r=>r.ok?r.json():[]).then(data=>{if(active)setSpeakers(Array.isArray(data)?data:[]);}).catch(()=>{if(active)setError("Não foi possível carregar os falantes.");});return()=>{active=false;};},[sessionId]);
+  async function addSpeaker(){
+    if(name.trim().length<2||busy)return;
+    setBusy("add");setError("");setMessage("");
+    try{
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/speakers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:name.trim(),role:role.trim()})});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Não foi possível cadastrar o falante.");
+      setName("");setRole("");await load();setMessage("Falante cadastrado para esta sessão.");
+    }catch(e){setError(e instanceof Error?e.message:"Erro ao cadastrar falante.");}
+    finally{setBusy("");}
+  }
+  async function assign(transcriptionId:string,index:number,speakerId:string){
+    setBusy(transcriptionId+":"+index);setError("");setMessage("");
+    try{
+      const response=await fetch(API+"/api/sessions/"+sessionId+"/transcriptions/"+transcriptionId+"/speakers",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({assignments:{[index]:speakerId}})});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Não foi possível salvar a identificação.");
+      await onUpdated();setMessage("Identificação salva. O texto literal não foi alterado.");
+    }catch(e){setError(e instanceof Error?e.message:"Erro ao salvar identificação.");}
+    finally{setBusy("");}
+  }
+  async function removeSpeaker(speaker:Speaker){
+    if(!window.confirm("Remover "+speaker.name+" desta sessão? As identificações associadas serão limpas, sem alterar o texto das transcrições."))return;
+    setBusy(speaker.id);setError("");
+    try{const response=await fetch(API+"/api/sessions/"+sessionId+"/speakers/"+speaker.id,{method:"DELETE"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Não foi possível remover o falante.");await load();await onUpdated();}
+    catch(e){setError(e instanceof Error?e.message:"Erro ao remover falante.");}
+    finally{setBusy("");}
+  }
+  return <div className="form-section speaker-manager">
+    <div className="form-section-title"><AudioLines size={18}/><div><h3>Falantes desta sessão</h3><p>Cadastre nomes e funções e atribua cada trecho manualmente. A Groq Whisper não identifica automaticamente a identidade de quem fala.</p></div></div>
+    <div className="form-grid"><label className="field"><span>Nome ou identificação</span><input value={name} maxLength={160} onChange={e=>setName(e.target.value)} placeholder="Ex.: Debatedora 1"/></label><label className="field"><span>Função ou posição</span><input value={role} maxLength={160} onChange={e=>setRole(e.target.value)} placeholder="Ex.: A favor / Contra / Mediação"/></label></div>
+    <div className="form-footer"><span>Os nomes ficam salvos nesta sessão e podem ser reutilizados.</span><button className="secondary-button" disabled={busy!==""||name.trim().length<2} onClick={addSpeaker}>{busy==="add"?"Salvando…":"Cadastrar falante"}</button></div>
+    {speakers.length>0&&<div className="speaker-roster">{speakers.map(speaker=><div className="revision-row" key={speaker.id}><div><strong>{speaker.name}</strong><small>{speaker.role||"Função não informada"}</small></div><button className="danger-button" disabled={busy!==""} onClick={()=>removeSpeaker(speaker)}>Remover</button></div>)}</div>}
+    {transcriptions.map(transcript=><div className="speaker-transcript" key={transcript.id}><h4>{transcript.filename}</h4>{(transcript.segments||[]).map((segment,index)=><label className="speaker-assignment" key={index}><span><time>{typeof segment.start==="number"?formatTime(segment.start):"Sem horário"}</time>{segment.text}</span><select value={segment.speaker_id||""} disabled={busy!==""||speakers.length===0} onChange={e=>void assign(transcript.id,index,e.target.value)}><option value="">Falante não identificado</option>{speakers.map(speaker=><option value={speaker.id} key={speaker.id}>{speaker.name}{speaker.role?" — "+speaker.role:""}</option>)}</select></label>)}</div>)}
+    {message&&<p className="helper-success">{message}</p>}{error&&<p className="error-message">{error}</p>}
+  </div>;
+}
 
 type Note = {
   id: string;
