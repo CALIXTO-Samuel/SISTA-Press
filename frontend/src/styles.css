@@ -171,3 +171,14 @@
   .consolidated-preview{font-size:10.5pt!important;line-height:1.55!important}
   .revision-history{display:none!important}
 }
+
+
+/* Cadastro e atribuição de falantes */
+.speaker-roster{display:grid;gap:.5rem;margin-top:.8rem}
+.speaker-transcript{margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--border,#263640)}
+.speaker-transcript h4{margin:0 0 .65rem;font-size:.85rem}
+.speaker-assignment{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,260px);gap:.8rem;align-items:center;padding:.55rem 0;border-bottom:1px solid var(--border,#263640)}
+.speaker-assignment>span{display:flex;gap:.65rem;align-items:flex-start;font-size:.8rem;line-height:1.5}
+.speaker-assignment time{flex:0 0 65px;color:var(--muted,#8b9aa4);font-variant-numeric:tabular-nums}
+.speaker-assignment select{width:100%;min-width:0}
+@media(max-width:700px){.speaker-assignment{grid-template-columns:1fr;gap:.35rem}.speaker-assignment select{max-width:none}}
