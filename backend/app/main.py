@@ -27,41 +27,24 @@ app = FastAPI(
     description="API local para apoio à cobertura jornalística.",
 )
 
-# A investigação ocorre fora da requisição para a interface continuar responsiva.
-_INVESTIGATION_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="sista-investigation")
+# A investigação usa o mesmo gerenciador persistente das demais tarefas demoradas.
 _INVESTIGATION_LOCK = Lock()
-_INVESTIGATION_JOBS: dict[str, dict[str, Any]] = {}
-
-
-def _run_investigation_job(session_id: str, job_id: str, force: bool) -> None:
-    try:
-        result = investigate_session(session_id, force=force)
-        state = {"job_id": job_id, "status": "completed", "result": result, "error": ""}
-    except Exception as exc:
-        state = {"job_id": job_id, "status": "failed", "result": None,
-                 "error": str(exc)[:500] or "Falha durante a investigação."}
-    with _INVESTIGATION_LOCK:
-        current = _INVESTIGATION_JOBS.get(session_id)
-        if current and current.get("job_id") == job_id:
-            if current.get("rerun_requested"):
-                current["rerun_requested"] = False
-                _INVESTIGATION_EXECUTOR.submit(_run_investigation_job, session_id, job_id, False)
-            else:
-                _INVESTIGATION_JOBS[session_id] = {**current, **state}
+_INVESTIGATION_JOBS: dict[str, str] = {}
 
 
 def _start_investigation_job(session_id: str, force: bool = False) -> dict[str, Any]:
     with _INVESTIGATION_LOCK:
-        current = _INVESTIGATION_JOBS.get(session_id)
-        if current and current.get("status") == "running":
-            current["rerun_requested"] = True
-            return dict(current)
-        job_id = str(uuid4())
-        job = {"job_id": job_id, "status": "running", "result": None, "error": "",
-               "started_at": database.now()}
-        _INVESTIGATION_JOBS[session_id] = job
-        _INVESTIGATION_EXECUTOR.submit(_run_investigation_job, session_id, job_id, force)
-        return dict(job)
+        current_id = _INVESTIGATION_JOBS.get(session_id)
+        current = jobs.get(current_id) if current_id else None
+        if current and current.get("status") in {"queued", "running"}:
+            return current
+        task = jobs.submit(
+            "investigacao",
+            session_id,
+            lambda: investigate_session(session_id, force=force),
+        )
+        _INVESTIGATION_JOBS[session_id] = task["job_id"]
+        return task
 
 origins = [
     item.strip()
@@ -486,9 +469,18 @@ def session_investigation_status(session_id: str) -> dict[str, Any]:
     if database.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Sessão não encontrada.")
     with _INVESTIGATION_LOCK:
-        job = dict(_INVESTIGATION_JOBS.get(session_id) or {
-            "job_id": "", "status": "idle", "result": None, "error": ""
-        })
+        current_id = _INVESTIGATION_JOBS.get(session_id)
+        job = jobs.get(current_id) if current_id else None
+        if job is None:
+            job = next(
+                (item for item in jobs.list_jobs(100)
+                 if item.get("session_id") == session_id and item.get("kind") == "investigacao"),
+                None,
+            )
+        if job is None:
+            job = {"job_id": "", "status": "idle", "result": None, "error": ""}
+        else:
+            _INVESTIGATION_JOBS[session_id] = job["job_id"]
     claims = database.list_claims(session_id) or []
     evidence = database.list_evidence(session_id) or []
     job["progress"] = {
