@@ -123,7 +123,7 @@ def groq_chat_completion(client: Any, **kwargs: Any) -> Any:
                         actual = max(1, prompt + completion)
                 if actual is not None and _RESERVATIONS:
                     created_at, _ = _RESERVATIONS[-1]
-                    _RESERVATIONS[-1] = (created_at, min(estimated_tokens, actual))
+                    _RESERVATIONS[-1] = (created_at, actual)
                 return response
             except Exception as exc:
                 message = str(exc).lower()
