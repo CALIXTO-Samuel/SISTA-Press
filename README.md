@@ -1,6 +1,6 @@
 # SISTA Press
 
-**Versão atual: 0.20.0** · Processamento editorial e investigação automática em evolução.
+**Versão atual: 0.21.0** · Processamento editorial e investigação automática em evolução.
 
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
@@ -372,7 +372,7 @@ A experiência desejada inclui:
 
 ### Áudios grandes — processamento adaptativo
 
-Implementado na versão 0.20.0:
+Implementado na versão 0.21.0:
 
 1. O áudio original é preservado no armazenamento local.
 2. Quando o FFmpeg está disponível, o backend cria uma cópia temporária FLAC mono a 16 kHz se isso reduzir o tamanho ou for necessário para respeitar o limite.
@@ -488,7 +488,7 @@ Requisitos de experiência:
 
 ## Estado atual e limitações
 
-### Versão registrada: 0.20.0
+### Versão registrada: 0.21.0
 
 **Implementado e documentado na aplicação:**
 
@@ -869,7 +869,7 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Integração do texto manual ao fluxo de análise e investigação.
 - Invalidação do texto consolidado quando uma nova transcrição é adicionada.
 
-### 0.20.0 — processamento persistente, áudio adaptativo e histórico editorial
+### 0.21.0 — processamento persistente, áudio adaptativo e histórico editorial
 - Inclusão de gerenciador global de tarefas persistidas no SQLite para transcrição, análises, investigação, consolidação e relatório geral.
 - Monitoramento global de tarefas com progresso por etapa, estados de fila, execução, conclusão, falha e interrupção.
 - Proteção contra solicitações simultâneas duplicadas por chaves de idempotência.
@@ -883,7 +883,7 @@ Este histórico registra as alterações funcionais e técnicas incorporadas em 
 - Correção de fallback específico para erro de validação JSON da Groq.
 - Testes automatizados de tarefas, idempotência, progresso, histórico, metadados de áudio e atribuição de falantes.
 
-### 0.19.0 — contexto editorial da SISTA IV 2027
+### 0.21.0 — enquadramento de recursos, energia, tecnologia e alianças\n- Incorporação do enquadramento divulgado para a edição: negociações em cenário de interdependência, com recursos, energia, tecnologia e alianças como dimensões de análise.\n- Inclusão de perguntas editoriais sobre assimetrias, alternativas, poder de barganha, concessões, acordos e distribuição de custos e benefícios.\n- Ampliação do contexto enviado às rotinas de análise, investigação e consolidação, sem presumir posições de participantes ou resultados de negociação.\n- Salvaguardas para distinguir acontecimentos da simulação de fatos do mundo real e não transformar o tema em evidência.\n\n### 0.19.0 — contexto editorial da SISTA IV 2027
 - Inclusão do tema oficial DEPENDÊNCIA, das datas de 21 a 23 de maio de 2027 e do local Centro Educacional São Tomás de Aquino.
 - Registro da referência conceitual de Amartya Sen e da questão orientadora sobre dependência e liberdade.
 - Inclusão de conceitos e eixos editoriais para apoiar a organização da cobertura.
