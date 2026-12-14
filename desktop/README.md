@@ -1,6 +1,6 @@
 # SISTA Press para macOS
 
-O aplicativo empacota a interface React e a API FastAPI em uma janela própria. O backend é iniciado e encerrado junto com o aplicativo. O banco SQLite e os arquivos de áudio ficam no armazenamento local do usuário.
+O aplicativo empacota a interface React e a API FastAPI em uma janela própria. O backend é iniciado e encerrado junto com o aplicativo. O banco SQLite e os arquivos de áudio ficam no armazenamento local do usuário. Na primeira abertura, se encontrar storage/sista_press.db na pasta antiga ~/SISTA-Press, o aplicativo faz uma cópia consistente pelo mecanismo de backup do SQLite e copia a pasta de áudios; os arquivos antigos não são apagados.
 
 ## Requisitos para compilar
 
@@ -27,7 +27,7 @@ O aplicativo usa a pasta do macOS em ~/Library/Application Support/SISTA Press/:
 - .env: chave e parâmetros da Groq.
 - logs/backend.log: registro técnico do backend.
 
-Na primeira abertura, o aplicativo cria o arquivo .env a partir do modelo. Use o menu **SISTA Press → Abrir arquivo de configuração da Groq** e preencha GROQ_API_KEY. A chave não é incluída no repositório nem no instalador.
+Na primeira abertura, o aplicativo reaproveita o arquivo .env de ~/SISTA-Press quando ele existe; caso contrário, cria um modelo. Use o menu **SISTA Press → Abrir arquivo de configuração da Groq** para conferir ou preencher GROQ_API_KEY. Depois de alterar a chave, feche e abra o aplicativo novamente. A chave não é incluída no repositório nem no instalador.
 
 A aplicação usa apenas 127.0.0.1; não expõe a API na rede local. A conexão com a internet continua necessária para serviços externos como Groq e pesquisa na web.
 
