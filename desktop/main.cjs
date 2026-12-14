@@ -6,6 +6,7 @@ const http = require("node:http");
 
 const HOST = "127.0.0.1";
 const PORT = 8765;
+app.setName("SISTA Press");
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let backend = null;
 let backendLog = null;
@@ -48,7 +49,8 @@ function startBackend(paths) {
       SISTA_ENV_FILE: paths.envFile,
       SISTA_FRONTEND_DIST: frontendDir,
       DATABASE_URL: "sqlite:///" + path.join(paths.dataDir, "sista_press.db"),
-      PYTHONUNBUFFERED: "1"
+      PYTHONUNBUFFERED: "1",
+      PATH: ["/opt/homebrew/bin", "/usr/local/bin", process.env.PATH || ""].join(path.delimiter)
     },
     stdio: ["ignore", backendLog, backendLog]
   });
