@@ -17,3 +17,10 @@ storage/
 *.db
 *.tsbuildinfo
 frontend/package-lock.json
+
+# macOS desktop build artifacts
+desktop/.venv/
+desktop/node_modules/
+desktop/build/
+desktop/dist/
+desktop/release/
