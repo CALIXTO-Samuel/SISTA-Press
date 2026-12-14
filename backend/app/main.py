@@ -9,6 +9,7 @@ from typing import Any, Literal
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import database, jobs
@@ -17,7 +18,7 @@ from .research_service import investigate_session
 from .edition_context import EDITION_CONTEXT
 
 ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(ROOT / ".env")
+load_dotenv(Path(os.getenv("SISTA_ENV_FILE", str(ROOT / ".env"))))
 
 app = FastAPI(
     title="SISTA Press API",
@@ -633,3 +634,10 @@ def evidence_delete(session_id: str, evidence_id: str) -> dict[str, bool]:
     if not database.delete_evidence(session_id, evidence_id):
         raise HTTPException(status_code=404, detail="Evidência não encontrada nesta sessão.")
     return {"deleted": True}
+
+
+# In the packaged macOS app, FastAPI also serves the built React interface.
+# API routes above retain priority; the static mount is deliberately registered last.
+_frontend_dist = os.getenv("SISTA_FRONTEND_DIST", "").strip()
+if _frontend_dist and Path(_frontend_dist).is_dir():
+    app.mount("/", StaticFiles(directory=_frontend_dist, html=True), name="frontend")
