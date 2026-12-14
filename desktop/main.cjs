@@ -76,7 +76,7 @@ async function waitForBackend() {
 
 async function createWindow() {
   const paths = ensureUserFiles();
-  startBackend(paths);
+  if (!(await checkHealth())) startBackend(paths);
   try {
     await waitForBackend();
   } catch (error) {
