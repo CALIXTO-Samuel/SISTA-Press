@@ -10,6 +10,7 @@ os.environ.setdefault("DATABASE_URL", f"sqlite:///{(data_dir / 'sista_press.db')
 os.environ.setdefault("SISTA_ENV_FILE", str(data_dir / ".env"))
 
 import uvicorn
+from app.main import app
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8765, log_level="info", access_log=False)
+    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="info", access_log=False)
