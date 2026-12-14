@@ -18,19 +18,6 @@ function ensureUserFiles() {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(logsDir, { recursive: true });
 
-  // Copy the previous local database and audio files once; never delete the originals.
-  const oldStorage = path.join(app.getPath("home"), "SISTA-Press", "storage");
-  const oldDatabase = path.join(oldStorage, "sista_press.db");
-  const newDatabase = path.join(dataDir, "sista_press.db");
-  if (!fs.existsSync(newDatabase) && fs.existsSync(oldDatabase)) {
-    const oldAudio = path.join(oldStorage, "audio");
-    const newAudio = path.join(dataDir, "audio");
-    if (fs.existsSync(oldAudio) && !fs.existsSync(newAudio)) {
-      fs.cpSync(oldAudio, newAudio, { recursive: true, errorOnExist: true });
-    }
-    fs.copyFileSync(oldDatabase, newDatabase, fs.constants.COPYFILE_EXCL);
-  }
-
   // Reuse the user's existing local Groq configuration when available.
   const previousEnv = path.join(app.getPath("home"), "SISTA-Press", ".env");
   if (!fs.existsSync(envFile) && fs.existsSync(previousEnv)) {
