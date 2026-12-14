@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - desktop/macos-app
+  pull_request:
+    branches:
+      - fix/background-jobs-groq-reliability
 
 permissions:
   contents: read
