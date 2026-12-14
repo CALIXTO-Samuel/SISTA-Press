@@ -1,0 +1,52 @@
+name: macOS desktop branch checks
+
+on:
+  push:
+    branches:
+      - desktop/macos-app
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Compile backend entry point
+        run: python -m py_compile backend/desktop_server.py backend/app/main.py
+      - name: Run backend tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - name: Build desktop frontend
+        working-directory: frontend
+        env:
+          VITE_DESKTOP_BUILD: "1"
+          VITE_API_URL: "http://127.0.0.1:8765"
+        run: npm run build
+
+  desktop-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Electron entry point
+        run: node --check desktop/main.cjs
