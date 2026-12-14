@@ -6,6 +6,7 @@ const http = require("node:http");
 
 const HOST = "127.0.0.1";
 const PORT = 8765;
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let backend = null;
 let backendLog = null;
 let mainWindow = null;
@@ -112,9 +113,16 @@ function installMenu() {
 }
 
 app.whenReady().then(async () => {
+  if (!hasSingleInstanceLock) { app.quit(); return; }
   installMenu();
   await createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) void createWindow(); });
+});
+app.on("second-instance", () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
 });
 app.on("before-quit", () => {
   app.isQuitting = true;
