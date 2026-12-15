@@ -683,7 +683,7 @@ def analyze_transcription(
         "pontos_editoriais": [str(x)[:500] for x in merge_list("pontos_editoriais")],
         "limitacoes": [str(x)[:500] for x in merge_list("limitacoes")],
         "model": model,
-        "analysis_version": 4,
+        "analysis_version": 5,
         "analysis_chunks": len(chunk_results),
         "analysis_complete": not any(item.get("_analysis_fallback") for item in chunk_results),
         "analysis_warnings": [

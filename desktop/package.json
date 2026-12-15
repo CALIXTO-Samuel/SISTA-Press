@@ -1,6 +1,6 @@
 {
   "name": "sista-press-desktop",
-  "version": "0.21.2",
+  "version": "0.21.3",
   "private": true,
   "description": "Aplicativo local do SISTA Press para macOS Apple Silicon",
   "main": "main.cjs",
