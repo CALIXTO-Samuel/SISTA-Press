@@ -430,6 +430,7 @@ def analyze_transcription(
         str(item.get("label")): item.get("result")
         for item in (saved_partial.get("partial_chunk_results") or [])
         if isinstance(item, dict) and item.get("label") and isinstance(item.get("result"), dict)
+        and not item["result"].get("_analysis_fallback")
     }
     split_nodes = set(str(item) for item in (saved_partial.get("split_nodes") or []))
     chunk_results: list[dict[str, Any]] = []
@@ -528,6 +529,9 @@ def analyze_transcription(
             # Um trecho mínimo não pode ser dividido indefinidamente. Registra a
             # limitação explicitamente e preserva a transcrição para revisão humana.
             result = {
+                "_analysis_fallback": True,
+                "_analysis_fallback_label": label,
+                "_analysis_fallback_reason": str(compact_error)[:300],
                 "resumo": "Trecho preservado para revisão editorial; a análise automática deste fragmento não foi concluída.",
                 "temas": [],
                 "argumentos": [],
@@ -681,7 +685,14 @@ def analyze_transcription(
         "model": model,
         "analysis_version": 4,
         "analysis_chunks": len(chunk_results),
-        "analysis_complete": True,
+        "analysis_complete": not any(item.get("_analysis_fallback") for item in chunk_results),
+        "analysis_warnings": [
+            {
+                "bloco": item.get("_analysis_fallback_label", ""),
+                "mensagem": item.get("_analysis_fallback_reason", "Trecho requer revisão humana."),
+            }
+            for item in chunk_results if item.get("_analysis_fallback")
+        ],
         "disclaimer": "Análise editorial automática. Não substitui apuração, pesquisa de fontes ou revisão humana.",
     }
     return normalized

@@ -756,9 +756,11 @@ class ResearchServiceTests(unittest.TestCase):
             with patch.object(groq_service, "_groq_chat_with_retry", side_effect=fake_call):
                 result = groq_service.analyze_transcription(segment["text"], [segment])
 
-        self.assertTrue(result["analysis_complete"])
+        self.assertFalse(result["analysis_complete"])
         self.assertTrue(any("análise automática deste fragmento" in item.lower()
                             for item in result["limitacoes"]))
+        self.assertEqual(len(result["analysis_warnings"]), 1)
+        self.assertEqual(result["analysis_warnings"][0]["bloco"], "1/1")
         self.assertEqual(result["analysis_chunks"], 1)
 
 if __name__ == "__main__":
