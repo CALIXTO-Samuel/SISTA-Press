@@ -1,24 +1,50 @@
 {
   "name": "sista-press-desktop",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "private": true,
   "description": "Aplicativo local do SISTA Press para macOS Apple Silicon",
   "main": "main.cjs",
-  "scripts": { "dist": "electron-builder --mac dmg" },
-  "devDependencies": { "electron": "^34.0.0", "electron-builder": "^25.1.8" },
+  "scripts": {
+    "dist": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^34.0.0",
+    "electron-builder": "^25.1.8"
+  },
   "build": {
     "appId": "br.com.sistapress.desktop",
     "productName": "SISTA Press",
-    "directories": { "output": "release" },
-    "files": ["main.cjs", "package.json"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
     "extraResources": [
-      { "from": "../frontend/dist", "to": "frontend" },
-      { "from": "dist/backend/sista-backend", "to": "backend/sista-backend" },
-      { "from": "../.env.example", "to": "config/.env.example" }
+      {
+        "from": "../frontend/dist",
+        "to": "frontend"
+      },
+      {
+        "from": "dist/backend/sista-backend",
+        "to": "backend/sista-backend"
+      },
+      {
+        "from": "../.env.example",
+        "to": "config/.env.example"
+      }
     ],
     "mac": {
       "category": "public.app-category.productivity",
-      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
       "identity": null,
       "hardenedRuntime": false
     }
