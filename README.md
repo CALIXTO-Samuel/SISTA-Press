@@ -1,6 +1,6 @@
 # SISTA Press
 
-**Versão atual: 0.21.1** · Processamento editorial e investigação automática em evolução.
+**Versão atual: 0.21.2** · Processamento editorial e investigação automática em evolução.
 
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 

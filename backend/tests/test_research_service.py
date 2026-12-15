@@ -700,10 +700,66 @@ class ResearchServiceTests(unittest.TestCase):
                 result = groq_service.analyze_transcription(segment["text"], [segment])
 
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[1]["max_tokens"], 450)
+        self.assertEqual(calls[1]["max_tokens"], 1200)
         self.assertTrue(result["analysis_complete"])
         self.assertEqual(len(result["alegacoes"]), 1)
         self.assertEqual(result["alegacoes"][0]["segmento_indice"], 0)
+
+
+    def test_atomic_chunk_splits_again_when_compact_response_is_truncated(self):
+        segment = {
+            "start": 0, "end": 20,
+            "text": ("A comissão apresentou uma proposta pública com metas verificáveis. " * 12).strip(),
+            "index": 0,
+        }
+        payload = {"resumo": "Trecho analisado.", "temas": [], "argumentos": [],
+                   "perguntas_respostas": [], "alegacoes": [], "contradicoes_internas": [],
+                   "perguntas_comitiva": [], "pontos_editoriais": [], "limitacoes": []}
+        calls = []
+
+        def fake_call(_client, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise groq_service.GroqRequestTooLarge("orçamento excedido")
+            if len(calls) == 2:
+                return SimpleNamespace(choices=[SimpleNamespace(
+                    finish_reason="length",
+                    message=SimpleNamespace(content='{"resumo":"incompleto"')
+                )])
+            return SimpleNamespace(choices=[SimpleNamespace(
+                finish_reason="stop",
+                message=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False))
+            )])
+
+        with patch.object(groq_service, "Groq", return_value=SimpleNamespace()):
+            with patch.object(groq_service, "_groq_chat_with_retry", side_effect=fake_call):
+                result = groq_service.analyze_transcription(segment["text"], [segment])
+
+        self.assertEqual([call["max_tokens"] for call in calls], [900, 1200, 900, 900])
+        self.assertTrue(result["analysis_complete"])
+        self.assertEqual(result["analysis_chunks"], 2)
+
+    def test_tiny_chunk_records_limitation_instead_of_failing_job(self):
+        segment = {"start": 0, "end": 2, "text": "Trecho curto preservado para revisão editorial.", "index": 0}
+        calls = []
+
+        def fake_call(_client, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise groq_service.GroqRequestTooLarge("orçamento excedido")
+            return SimpleNamespace(choices=[SimpleNamespace(
+                finish_reason="length",
+                message=SimpleNamespace(content='{"resumo":"incompleto"')
+            )])
+
+        with patch.object(groq_service, "Groq", return_value=SimpleNamespace()):
+            with patch.object(groq_service, "_groq_chat_with_retry", side_effect=fake_call):
+                result = groq_service.analyze_transcription(segment["text"], [segment])
+
+        self.assertTrue(result["analysis_complete"])
+        self.assertTrue(any("análise automática deste fragmento" in item.lower()
+                            for item in result["limitacoes"]))
+        self.assertEqual(result["analysis_chunks"], 1)
 
 if __name__ == "__main__":
     unittest.main()
