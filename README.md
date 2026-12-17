@@ -1,14 +1,22 @@
 # SISTA Press
 
-**Versão atual: 0.21.3** · Processamento editorial e investigação automática em evolução.
+**Versão atual: 0.21.4** · Processamento editorial e investigação automática em evolução.
 
 **Sistema pessoal de apoio à cobertura jornalística do SISTA IV.**
 
-O SISTA Press é uma aplicação web local concebida para apoiar uma cobertura jornalística do início ao fim: organização da sessão, registro de áudio, transcrição literal, análise editorial, identificação de argumentos, investigação automática de afirmações, biblioteca de evidências, anotações, consolidação do material e preparação de perguntas para a comitiva.
+O SISTA Press é um aplicativo pessoal para macOS, com interface web embarcada e backend local, concebido para apoiar uma cobertura jornalística do início ao fim: organização da sessão, registro de áudio, transcrição literal, análise editorial, identificação de argumentos, investigação automática de afirmações, biblioteca de evidências, anotações, consolidação do material e preparação de perguntas para a comitiva.
 
 A proposta não é substituir o trabalho jornalístico nem decidir o que deve ser publicado. O sistema funciona como uma ferramenta de apoio à apuração: organiza grandes volumes de informação, aponta questões que merecem atenção, procura evidências e deixa rastros para que uma pessoa possa revisar as conclusões.
 
 > **Princípio central:** automatizar o trabalho operacional e investigativo sempre que possível, sem automatizar a responsabilidade editorial.
+
+## Versão 0.21.4
+
+- Aplicativo portátil para macOS Apple Silicon, distribuído como ZIP com o arquivo `.app`; não exige instalador nem ferramentas de desenvolvimento no computador de uso.
+- Banco SQLite, áudios e documentos ficam no armazenamento local do usuário.
+- Compilação do pacote feita pelo GitHub Actions em runner macOS Apple Silicon; o ZIP fica disponível como artefato da execução.
+- Migração da base anterior agora atualiza também os caminhos dos áudios copiados, preservando o acesso aos arquivos após a mudança de pasta.
+- Teste de investigação ajustado para usar uma análise já concluída, sem depender de uma chave Groq real durante a suíte automatizada.
 
 ## Índice
 
