@@ -65,8 +65,17 @@ function startBackend(paths) {
 function checkHealth() {
   return new Promise((resolve) => {
     const request = http.get("http://" + HOST + ":" + PORT + "/api/health", (response) => {
-      response.resume();
-      resolve(response.statusCode === 200);
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => { body += chunk; });
+      response.on("end", () => {
+        try {
+          const health = JSON.parse(body);
+          resolve(response.statusCode === 200 && health.status === "ok" && health.app === "SISTA Press");
+        } catch (_) {
+          resolve(false);
+        }
+      });
     });
     request.setTimeout(900, () => { request.destroy(); resolve(false); });
     request.on("error", () => resolve(false));
