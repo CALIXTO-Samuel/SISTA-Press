@@ -6,6 +6,8 @@ O banco SQLite e os arquivos de áudio ficam no armazenamento local do usuário.
 
 ## Como usar o pacote
 
+O pacote oficial é gerado pelo GitHub Actions em um Mac Apple Silicon. Para obtê-lo, abra a execução mais recente em [Ações do SISTA Press](https://github.com/CALIXTO-Samuel/SISTA-Press/actions/workflows/desktop-branch-checks.yml?query=branch%3Adesktop%2Fmacos-app) e baixe o artefato **SISTA-Press-macOS-arm64** ao final da execução. Não é necessário instalar Node.js, Python, Electron ou dependências no Mac para executar o programa.
+
 1. Baixe e extraia o arquivo ZIP.
 2. Abra `SISTA Press.app` com dois cliques.
 3. Na primeira abertura, o macOS pode solicitar confirmação porque o pacote ainda não está assinado/notarizado.
@@ -13,7 +15,7 @@ O banco SQLite e os arquivos de áudio ficam no armazenamento local do usuário.
 
 Não há instalador e não é necessário mover o aplicativo para a pasta Aplicativos.
 
-## Requisitos para gerar o pacote
+## Requisitos para gerar o pacote (somente desenvolvimento)
 
 - macOS em Apple Silicon (M1/M2/M3/M4).
 - Node.js e npm.
