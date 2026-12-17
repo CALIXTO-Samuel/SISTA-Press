@@ -8,11 +8,11 @@ if [[ -z "${PYTHON_BIN:-}" ]]; then
 fi
 
 if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
-  echo "Este instalador deve ser compilado em um Mac Apple Silicon." >&2
+  echo "Este pacote deve ser compilado em um Mac Apple Silicon." >&2
   exit 1
 fi
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-  echo "Node.js e npm precisam estar instalados para compilar o aplicativo." >&2
+  echo "Node.js e npm precisam estar disponíveis para gerar o pacote." >&2
   exit 1
 fi
 
@@ -46,4 +46,4 @@ npm --prefix desktop install --no-audit --no-fund
 npm --prefix desktop run dist
 
 echo ""
-echo "Build concluído. O instalador .dmg está em desktop/release/."
+echo "Pacote portátil concluído. O arquivo .zip com o SISTA Press.app está em desktop/release/."
