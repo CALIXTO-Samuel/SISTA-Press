@@ -1,4 +1,4 @@
-name: macOS desktop branch checks
+name: SISTA Press macOS portable build
 
 on:
   push:
@@ -6,7 +6,9 @@ on:
       - desktop/macos-app
   pull_request:
     branches:
+      - main
       - fix/background-jobs-groq-reliability
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -53,3 +55,26 @@ jobs:
           node-version: "22"
       - name: Validate Electron entry point
         run: node --check desktop/main.cjs
+
+  macos-package:
+    needs: [backend, frontend, desktop-shell]
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build portable macOS application
+        run: |
+          chmod +x desktop/build-macos.sh
+          PYTHON_BIN=python3.12 ./desktop/build-macos.sh
+      - name: Upload portable application
+        uses: actions/upload-artifact@v4
+        with:
+          name: SISTA-Press-macOS-arm64
+          path: desktop/release/SISTA-Press-0.21.4-arm64.zip
+          if-no-files-found: error
+          retention-days: 30
