@@ -2,7 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-  base: "/SISTA-Press/",
+  // Os assets são relativos para funcionar dentro do aplicativo Electron portátil.
+  base: "./",
   plugins: [react()],
   server: {
     host: "127.0.0.1",

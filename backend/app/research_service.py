@@ -659,7 +659,7 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
         saved_analysis = transcript.get("analysis") or {}
         analysis_payload = saved_analysis.get("analysis") or {}
         analysis_version = analysis_payload.get("analysis_version", 0)
-        if not saved_analysis or analysis_version < 4 or analysis_payload.get("analysis_complete") is False:
+        if not saved_analysis or analysis_version < 5 or analysis_payload.get("analysis_complete") is False:
             # Reaproveita blocos já salvos se a execução anterior foi interrompida.
             def save_analysis_checkpoint(checkpoint: dict[str, Any]) -> None:
                 database.save_transcription_analysis(transcript["id"], checkpoint)
@@ -667,10 +667,10 @@ def investigate_session(session_id: str, force: bool = False) -> dict[str, Any]:
             analysis = analyze_transcription(
                 transcript.get("text", ""),
                 transcript.get("segments", []),
-                resume_state=analysis_payload,
+                resume_state=analysis_payload if analysis_version >= 5 else None,
                 checkpoint_callback=save_analysis_checkpoint,
             )
-            analysis["analysis_version"] = 4
+            analysis["analysis_version"] = 5
             if saved_analysis:
                 database.delete_claims_for_transcription(session_id, transcript["id"])
             database.save_transcription_analysis(transcript["id"], analysis)

@@ -14,7 +14,7 @@ type Session = { id: string; title: string; event: string; created_at: string; u
 type Claim = { id: string; session_id: string; transcription_id: string | null; source_note_id?: string | null; segment_index: number | null; exact_quote: string; normalized_claim: string; speaker: string; status: string; confidence: string; rationale: string; editorial_notes: string; research_status?: string; research_query?: string; researched_at?: string; created_at: string; updated_at: string };
 type Evidence = { id: string; session_id: string; claim_id: string | null; title: string; institution: string; author: string; url: string; publication_date: string; accessed_at: string; excerpt: string; page_section: string; relation: string; notes: string; created_at: string; updated_at: string };
 
-const API = "http://127.0.0.1:8000";
+const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const emptyReport: Report = {
   title: "Cobertura jornalística — SISTA IV", event: "SISTA IV", date: "", location: "Centro Educacional São Tomás de Aquino",
   startTime: "", endTime: "", sessionType: "", committee: "", topic: "DEPENDÊNCIA", agenda: "", objective: "", context: "SISTA IV 2027 — 21, 22 e 23 de maio de 2027. Tema oficial: DEPENDÊNCIA. Referência conceitual: Amartya Sen. O cenário divulgado destaca recursos, energia, tecnologia e alianças em negociações nas quais a autonomia pode depender da cooperação. A cobertura deve investigar assimetrias, alternativas, poder de negociação, concessões, acordos e distribuição de custos e benefícios, sem presumir posições nem antecipar conclusões.",
